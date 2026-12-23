@@ -154,6 +154,32 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(back[1].title == "type [typed 11 chars]" && back[1].titleIsRedacted)  // Replay is off for it
 }
 
+@Test func historyFileKeepsStepErrorsAndScrubsTypedTextFromThem() throws {
+    let secret = "hunter2-Secret"
+    let record = TaskRecord(id: "r", run: "s/1", title: "sign in", state: "done", started: Date(timeIntervalSince1970: 0),
+                            mode: "background",
+                            steps: [
+                                Step(id: "c_1", line: "type \"\(secret)\"", text: Step.words(for: "type \"\(secret)\""),
+                                     status: .failed, ok: false, via: "pid-events", error: "type_not_delivered"),
+                                Step(id: "c_2", line: "click 1 1", text: "Clicked", status: .failed, ok: false,
+                                     via: "ax-press", error: "type_unverified"),
+                                Step(id: "c_3", line: "type \"\(secret)\"", text: Step.words(for: "type \"\(secret)\""),
+                                     status: .failed, ok: false, via: "pid-events",
+                                     error: "type_unverified: expected \"\(secret)\""),
+                                step("c_4", "click 10 10"),
+                            ])
+    let data = try #require(HistoryStore.encoded([record], session: "s"))
+    let saved = String(decoding: data, as: UTF8.self)
+    #expect(!saved.contains(secret))
+    let back = try JSONDecoder().decode([TaskRecord].self, from: data)
+    #expect(back[0].steps.map(\.error) == [
+        "type_not_delivered",
+        "type_unverified",
+        "type_unverified: expected \"[typed 14 chars]\"",
+        nil,
+    ])
+}
+
 @Test func aTitleThatOnlyMentionsATypedValueStaysAsAsked() throws {
     // The request is not itself typing: kept whole, so Replay runs it again.
     let title = "email Priya: lunch with Priya at noon is confirmed"

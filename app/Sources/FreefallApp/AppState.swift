@@ -1609,14 +1609,18 @@ enum HistoryStore {
 
 extension TaskRecord {
     /// What history.json keeps of this record: its steps' typed text as
-    /// lengths, the values those steps typed scrubbed from its notes (a done
-    /// summary may quote one), and a request that was itself typing (the
-    /// instant `type hello world`) as `type [typed 11 chars]`. Any other
-    /// title stays as asked: Replay runs it again.
+    /// lengths, the values those steps typed scrubbed from its step errors and
+    /// notes (a done summary may quote one), and a request that was itself
+    /// typing (the instant `type hello world`) as `type [typed 11 chars]`. Any
+    /// other title stays as asked: Replay runs it again.
     var persisted: TaskRecord {
         let typed = steps.compactMap(\.typedText)
         var r = self
-        r.steps = steps.map(\.persisted)
+        r.steps = steps.map { step in
+            var s = step.persisted
+            s.error = s.error.map { Self.scrub($0, values: typed) }
+            return s
+        }
         r.notes = notes.map { Self.scrub($0, values: typed) }
         if let value = Self.typedRequest(title), typed.contains(value) {
             r.title = "\(title.split(separator: " ", maxSplits: 1)[0]) \(Self.length(value))"
