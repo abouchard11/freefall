@@ -1,0 +1,141 @@
+import CoreGraphics
+import CoreVideo
+import Foundation
+import Testing
+@testable import FreefallClient
+@testable import FreefallCore
+
+/// A heartbeat on an unchanged picture sends the last JPEG again, but only
+/// after the same checks as any frame, and only when nothing the picture is
+/// made of changed. Synthetic pixels, fields and windows: no real capture.
+@Suite struct HeartbeatReuseTests {
+    static let area = SecureFieldMaskTests.area  // 80x60 pt at (-240, 40), 160x120 px
+    static let vault = CGRect(x: -220, y: 45, width: 20, height: 12)  // (40, 10) px, 40x24 px
+    static let inVault = 20 * 160 + 60
+    /// Stands in for the cached JPEG: a frame carrying it was reused, not encoded.
+    static let marker = Data("reused".utf8)
+
+    final class Box: @unchecked Sendable {
+        var frames: [CapturedFrame] = []
+        var verdict = SecureFieldMask.Verdict.mask([])
+        var vaults: [CGRect] = []
+        var windows: [(x: Double, y: Double, w: Double, h: Double)] = [(-230, 50, 40, 30)]
+        var errors: [String] = []
+    }
+
+    func capturer(privateMode: Bool = false) throws -> (ScreenCapturer, Box) {
+        let box = Box()
+        var options = CaptureOptions()
+        if privateMode {
+            options.mode = .app
+            options.targetApp = String(getpid())
+        }
+        let c = ScreenCapturer(options: options, clock: SessionClock()) { box.frames.append($0) }
+        if privateMode { c.bound = try #require(ProcessIdentity.of(getpid())) }
+        c.secureFields = { _ in box.verdict }
+        c.passwordManagerWindows = { box.vaults }
+        c.appWindows = { _ in box.windows }
+        c.onError = { box.errors.append($0) }
+        return (c, box)
+    }
+
+    func heartbeat(_ c: ScreenCapturer, _ pb: CVPixelBuffer? = nil, area: DisplayGeometry = HeartbeatReuseTests.area) throws {
+        c.emit(try pb ?? SecureFieldMaskTests.white(), width: 160, height: 120, changed: [], area: area)
+    }
+
+    /// One frame encoded, then its cached JPEG swapped for `marker`.
+    func primed(privateMode: Bool = false) throws -> (ScreenCapturer, Box) {
+        let (c, box) = try capturer(privateMode: privateMode)
+        try heartbeat(c)
+        #expect(box.frames.count == 1)
+        let cached = c.lastEncoded != nil
+        try #require(cached)
+        c.lastEncoded?.jpeg = Self.marker
+        return (c, box)
+    }
+
+    @Test func anUnchangedPictureIsNotEncodedAgain() throws {
+        for privateMode in [false, true] {
+            let (c, box) = try primed(privateMode: privateMode)
+            try heartbeat(c)
+            try #require(box.frames.count == 2)
+            #expect(box.frames[1].jpeg == Self.marker)
+            #expect(box.frames[1].windows == box.frames[0].windows)
+            #expect(box.frames[1].seq == box.frames[0].seq + 1)
+        }
+    }
+
+    @Test func aHeldFrameIsNotReplacedByTheLastOne() throws {
+        for why in [SecureFieldMask.Hold.noAccess, .focusedUnknown] {
+            let (c, box) = try primed()
+            box.verdict = .hold(why)
+            try heartbeat(c)
+            #expect(box.frames.count == 1)
+        }
+    }
+
+    @Test func aPasswordManagerThatOpensIsHiddenBeforeAnyPixelChanges() throws {
+        let (c, box) = try primed()
+        box.vaults = [Self.vault]
+        try heartbeat(c)
+        #expect(box.frames.count == 2)
+        let frame = try #require(box.frames.last)
+        try #require(frame.jpeg != Self.marker)
+        #expect(MaskTests.luma(frame.jpeg).px[Self.inVault] < 10)
+    }
+
+    @Test func aMovedPasswordFieldIsMaskedWhereItIsNow() throws {
+        let (c, box) = try primed()
+        box.verdict = .mask([Self.vault])
+        try heartbeat(c)
+        #expect(box.frames.count == 2)
+        let frame = try #require(box.frames.last)
+        try #require(frame.jpeg != Self.marker)
+        #expect(MaskTests.luma(frame.jpeg).px[Self.inVault] < 10)
+    }
+
+    @Test func anotherAreaOfTheSameSizeIsEncodedAgain() throws {
+        let (c, box) = try primed()
+        let other = DisplayGeometry(id: 2, x: 0, y: 0, widthPt: 80, heightPt: 60, scale: 2)
+        try heartbeat(c, area: other)
+        #expect(box.frames.count == 2)
+        let frame = try #require(box.frames.last)
+        #expect(frame.jpeg != Self.marker && frame.display == other)
+    }
+
+    @Test func aChangeTooSmallForTheGateStillArrivesWithTheHeartbeat() throws {
+        let (c, box) = try primed()
+        let pb = try SecureFieldMaskTests.white()
+        CVPixelBufferLockBaseAddress(pb, [])
+        CVPixelBufferGetBaseAddress(pb)?.storeBytes(of: 0, as: UInt32.self)  // one pixel
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        try heartbeat(c, pb)
+        #expect(box.frames.count == 2 && box.frames[1].jpeg != Self.marker)
+    }
+
+    @Test func privateModeFollowsItsWindowsAndStopsWithItsProcess() throws {
+        let (c, box) = try primed(privateMode: true)
+        box.windows = [(-200, 50, 30, 30)]
+        try heartbeat(c)
+        #expect(box.frames.count == 2 && box.frames[1].jpeg != Self.marker)
+        box.windows = []  // closed: no window, no frame
+        try heartbeat(c)
+        #expect(box.frames.count == 2)
+
+        let (d, dbox) = try primed(privateMode: true)
+        d.bound?.startSec -= 1  // the pid now belongs to another process
+        try heartbeat(d)
+        #expect(dbox.frames.count == 1 && d.stopped)
+        #expect(dbox.errors == ["capture stopped: the target app exited"])
+    }
+
+    @Test func stopForgetsTheLastFrameOnTheCaptureQueue() throws {
+        let (c, _) = try primed()
+        c.queue.suspend()
+        c.stop()
+        let untouched = c.lastEncoded != nil  // the caller's thread left it alone
+        c.queue.resume()
+        c.queue.sync {}
+        #expect(untouched && c.lastEncoded == nil)
+    }
+}

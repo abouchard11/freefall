@@ -1002,9 +1002,10 @@ import Testing
     @Test func overlayStepsFasterOnlyWhileSomethingAnimates() {
         // 60 Hz while flying, talking, counting down, drawing or moving the pointer.
         #expect(OverlayController.stepInterval(visible: true, fast: true) == 1.0 / 60)
-        // Idle breath runs at 12 Hz; a hidden buddy only checks 4 times a second.
+        // Hidden buddy: drawings, clicks and confirmations still need every step.
+        #expect(OverlayController.stepInterval(visible: false, fast: true) == 1.0 / 60)
+        // Idle breath runs at 12 Hz; an idle hidden buddy only checks 4 times a second.
         #expect(OverlayController.stepInterval(visible: true, fast: false) == 1.0 / 12)
-        #expect(OverlayController.stepInterval(visible: false, fast: true) == 0.25)
         #expect(OverlayController.stepInterval(visible: false, fast: false) == 0.25)
         let m = BuddyModel()
         m.set(state: .listening, text: "Listening")
@@ -1021,6 +1022,23 @@ import Testing
         #expect(m.wantsFastSteps)  // a countdown is running
         m.answerConfirm(false)
         #expect(!m.wantsFastSteps)
+    }
+
+    @Test func aHiddenBuddyIdlesSlowlyButNeverSlowsAnAction() {
+        let c = OverlayController()  // never shown: no window, no timer
+        c.model.visible = false
+        #expect(c.nextInterval() == 0.25)
+        c.fastUntil = BuddyModel.now + 60  // the pointer moves; the buddy following it is not on screen
+        #expect(c.nextInterval() == 0.25)
+        c.model.visible = true
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.model.visible = false
+        c.model.requestConfirm(id: "c1", summary: "Press Search", countdown: 3)
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.model.answerConfirm(false)
+        #expect(c.nextInterval() == 0.25)
+        c.model.landing = [(BuddyModel.now + 60, {})]  // a click waits for the landing
+        #expect(c.nextInterval() == 1.0 / 60)
     }
 
     @Test func confirmationCountsDownPausesOnHoverAndTimesOutToNo() {

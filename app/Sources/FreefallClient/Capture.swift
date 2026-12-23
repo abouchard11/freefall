@@ -80,9 +80,25 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     var gate = FrameGate()
     var seq: UInt32 = 0
     var lastSent: Double = -1
-    /// The last encoded frame, reused for heartbeat frames: an unchanged
-    /// picture needs no new JPEG, so a quiet screen costs no encode.
-    var lastEncoded: (jpeg: Data, width: Int, height: Int, windows: Int?)?
+    /// Everything an encoded frame is made of. Two frames with equal inputs
+    /// are the same picture.
+    struct FrameInputs: Equatable {
+        var width: Int
+        var height: Int
+        var area: DisplayGeometry
+        /// Blacked out: password fields and password manager windows.
+        var hidden: [CGRect]
+        /// Private mode: the app's windows, the only part left visible.
+        var shown: [CGRect]?
+        /// Hash of every pixel, for heartbeats only. `FrameGate` compares a
+        /// coarse grid, so its "unchanged" can miss a small change; the
+        /// heartbeat is what delivers it. Nil: always encode.
+        var pixels: Int?
+    }
+
+    /// The last encoded frame and what it was made of. A heartbeat with equal
+    /// inputs sends it again, so a quiet screen costs no encode. Capture queue only.
+    var lastEncoded: (inputs: FrameInputs, jpeg: Data, windows: Int?)?
     let ci = CIContext(options: [.cacheIntermediates: false])
     var display: DisplayGeometry
     public private(set) var framesSeen = 0
@@ -462,10 +478,10 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         stopLock.lock()
         _stopped = true
         stopLock.unlock()
-        lastEncoded = nil
         queue.async { [self] in
             watchdog?.cancel()
             watchdog = nil
+            lastEncoded = nil
         }
         let s = stream
         stream = nil
@@ -643,39 +659,65 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) {
         guard !stopped else { return }
-        let jpeg: Data?
-        var windows: Int?
-        var encoded = false
-        if changed?.isEmpty == true, let last = lastEncoded, last.width == width, last.height == height {
-            // A heartbeat on an unchanged picture: send the last JPEG again,
-            // nothing to encode.
-            jpeg = last.jpeg
-            windows = last.windows
-        } else if options.guardsFrames {
+        // Read fresh for every frame, a heartbeat on an unchanged picture
+        // included: a hold, an exited process or a password manager window
+        // that just opened counts even when no pixel changed.
+        let id: ProcessIdentity?
+        let fields: [CGRect]
+        let shown: [(x: Double, y: Double, w: Double, h: Double)]?
+        if options.guardsFrames {
             // Private mode: only while the bound process instance is
             // alive, and only the pixels inside its own window rectangles,
             // whatever the capture filter returned. No window here: send nothing.
-            guard let id = bound, boundAlive(id), let fields = maskFields(.app(id.pid)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
-            guard let out = Self.maskedJPEG(image, windows: appWindows(id.pid),
-                                            width: width, height: height, area: area, quality: options.jpegQuality, context: ci)
-            else { return }
-            windows = out.windows
-            jpeg = out.jpeg
-            encoded = true
-            // The process may have exited while encoding: drop the frame.
-            guard boundAlive(id) else { return }
+            guard let b = bound, boundAlive(b), let f = maskFields(.app(b.pid)) else { return }
+            id = b
+            fields = f + hiddenWindows()
+            shown = appWindows(b.pid)
         } else {
-            guard let fields = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
-            jpeg = Self.jpeg(image, quality: options.jpegQuality, context: ci)
-            encoded = true
+            guard let f = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
+            id = nil
+            fields = f + hiddenWindows()
+            shown = nil
         }
-        guard let jpeg, !stopped else { return }
-        if encoded { lastEncoded = (jpeg, width, height, windows) }
+        let inputs = FrameInputs(width: width, height: height, area: area, hidden: fields,
+                                 shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) },
+                                 pixels: changed?.isEmpty == true ? Self.digest(pb) : nil)
+        let jpeg: Data
+        var windows: Int?
+        if inputs.pixels != nil, let last = lastEncoded, last.inputs == inputs {
+            // The same picture with the same masks: nothing to encode.
+            jpeg = last.jpeg
+            windows = last.windows
+        } else {
+            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields, width: width, height: height, area: area)
+            if let shown {
+                guard let out = Self.maskedJPEG(image, windows: shown, width: width, height: height, area: area,
+                                                quality: options.jpegQuality, context: ci) else { return }
+                jpeg = out.jpeg
+                windows = out.windows
+            } else {
+                guard let data = Self.jpeg(image, quality: options.jpegQuality, context: ci) else { return }
+                jpeg = data
+            }
+            lastEncoded = (inputs, jpeg, windows)
+        }
+        // The process may have exited while encoding: drop the frame.
+        if let id, !boundAlive(id) { return }
+        guard !stopped else { return }
         send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
+    }
+
+    /// A hash of every pixel in `pb` (32-bit BGRA), or nil when it cannot be read.
+    static func digest(_ pb: CVPixelBuffer) -> Int? {
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(pb), row = CVPixelBufferGetWidth(pb) * 4
+        var hasher = Hasher()
+        for y in 0..<CVPixelBufferGetHeight(pb) {
+            hasher.combine(bytes: UnsafeRawBufferPointer(start: base + y * stride, count: row))
+        }
+        return hasher.finalize()
     }
 
     /// True while the bound process still runs under its pid. Once it exits

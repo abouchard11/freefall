@@ -289,7 +289,7 @@ public final class OverlayController {
     /// One-shot timer, re-armed after every step: the rate follows what the
     /// companion is doing, so an idle overlay is not redrawn 60 times a
     /// second. The idle breath is slow enough for 12 Hz, and a hidden
-    /// companion only checks for changes 4 times a second.
+    /// companion with nothing to animate only checks for changes 4 times a second.
     private func schedule(after delay: Double) {
         timer?.invalidate()
         let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.tick() }
@@ -307,15 +307,18 @@ public final class OverlayController {
         Self.stepInterval(visible: model.visible, fast: fast)
     }
 
-    /// 60 Hz while flying, talking, counting down, drawing or moving the
-    /// pointer; the idle breath at 12 Hz; a hidden buddy at 4 Hz.
+    /// True while flying, talking, counting down, drawing or following the
+    /// pointer. Drawings, clicks and confirmations go on while the buddy is
+    /// hidden; following the pointer does not show then, so it does not count.
     var fast: Bool {
-        BuddyModel.now < fastUntil || model.wantsFastSteps || !drawing.store.items.isEmpty
+        (model.visible && BuddyModel.now < fastUntil) || model.wantsFastSteps || !drawing.store.items.isEmpty
     }
 
+    /// 60 Hz while something animates, hidden buddy or not; otherwise the
+    /// idle breath at 12 Hz, or 4 Hz when the buddy is hidden.
     static func stepInterval(visible: Bool, fast: Bool) -> Double {
-        if !visible { return 0.25 }
-        return fast ? 1.0 / 60 : 1.0 / 12
+        if fast { return 1.0 / 60 }
+        return visible ? 1.0 / 12 : 0.25
     }
 
     func step() {
