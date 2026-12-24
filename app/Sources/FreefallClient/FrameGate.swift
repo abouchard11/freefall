@@ -20,6 +20,9 @@ public struct FrameGate {
     /// nil when unknown (first frame, or too scattered to list), so callers
     /// fall back to the returned rect.
     public private(set) var changedRects: [[Int]]?
+    // Range seen in each cell since that cell was last reported.
+    private var low: [UInt8] = []
+    private var high: [UInt8] = []
     static let maxRects = 512
 
     public init(threshold: Int = 6) { self.threshold = threshold }
@@ -43,12 +46,17 @@ public struct FrameGate {
     /// Feed a grid; returns nil when unchanged, else the changed rect
     /// `[x, y, w, h]` in a `width` x `height` frame.
     public mutating func feed(_ grid: [UInt8], width: Int, height: Int) -> [Int]? {
-        guard let prev = last, prev.count == grid.count else {
+        guard grid.count == Self.rows * Self.cols else {
+            reset()
+            return [0, 0, width, height]
+        }
+        guard last != nil else {
             last = grid
+            low = grid
+            high = grid
             changedRects = nil
             return [0, 0, width, height]
         }
-        var baseline = prev
         var minC = Int.max, minR = Int.max, maxC = -1, maxR = -1
         // Runs of changed cells, row by row; a run directly below one with the
         // same columns extends it. In cells: (first col, last col, first row, last row).
@@ -56,21 +64,29 @@ public struct FrameGate {
         var open: [Int: Int] = [:]  // c0 -> index in `runs` of a run ending on the previous row
         for r in 0..<Self.rows {
             var next: [Int: Int] = [:]
-            var c = 0
-            while c < Self.cols {
-                guard abs(Int(grid[r * Self.cols + c]) - Int(prev[r * Self.cols + c])) > threshold else {
-                    c += 1
-                    continue
+            var start: Int?
+            for c in 0...Self.cols {
+                if c < Self.cols {
+                    let i = r * Self.cols + c
+                    let v = grid[i]
+                    // A fade or a reversal can span the threshold even if
+                    // each sample is close to the original value.
+                    if Int(v) - Int(low[i]) > threshold || Int(high[i]) - Int(v) > threshold {
+                        low[i] = v
+                        high[i] = v
+                        if start == nil { start = c }
+                        continue
+                    }
+                    if v < low[i] { low[i] = v }
+                    if v > high[i] { high[i] = v }
                 }
-                let c0 = c
-                while c < Self.cols, abs(Int(grid[r * Self.cols + c]) - Int(prev[r * Self.cols + c])) > threshold {
-                    // Only cells reported as changed move their baseline, so a
-                    // slow fade keeps accumulating while other areas change.
-                    baseline[r * Self.cols + c] = grid[r * Self.cols + c]
-                    c += 1
-                }
+                // An unchanged cell or the end of the row closes the run.
+                guard let c0 = start else { continue }
+                start = nil
                 let c1 = c - 1
                 minC = min(minC, c0); maxC = max(maxC, c1); minR = min(minR, r); maxR = max(maxR, r)
+                // Once the fallback is certain only the bounding box matters.
+                guard runs.count <= Self.maxRects else { continue }
                 if let i = open[c0], runs[i].c1 == c1 {
                     runs[i].r1 = r
                     next[c0] = i
@@ -85,7 +101,7 @@ public struct FrameGate {
             changedRects = []
             return nil
         }
-        last = baseline
+        last = grid
         let cw = Double(width) / Double(Self.cols), rh = Double(height) / Double(Self.rows)
         func rect(_ c0: Int, _ c1: Int, _ r0: Int, _ r1: Int) -> [Int] {
             let x = Int(Double(c0) * cw), y = Int(Double(r0) * rh)
@@ -97,6 +113,8 @@ public struct FrameGate {
 
     public mutating func reset() {
         last = nil
+        low = []
+        high = []
         changedRects = nil
     }
 }
