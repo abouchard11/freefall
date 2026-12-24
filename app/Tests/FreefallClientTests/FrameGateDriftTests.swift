@@ -69,6 +69,27 @@ struct FrameGateDriftTests {
         #expect(!history.isStale(seq: frames[1].seq, now: 3, point: (80, 60)))
     }
 
+    @Test func movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() throws {
+        var frames: [CapturedFrame] = []
+        let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
+        c.passwordManagerWindows = { [] }
+        let pb = try SecureFieldMaskTests.white()
+        let center = CGRect(x: -205, y: 65, width: 10, height: 10)
+        let moved = center.offsetBy(dx: 20, dy: 5)
+        for field in [center, moved, moved] {
+            c.secureFields = { _ in .mask([field]) }
+            c.lastSent = -1
+            c.heartbeatIfDue(pb, area: SecureFieldMaskTests.area)
+        }
+        try #require(frames.count == 3)
+        #expect(MaskTests.luma(frames[0].jpeg).px[60 * 160 + 80] < 10)
+        let after = MaskTests.luma(frames[1].jpeg).px
+        #expect(after[60 * 160 + 80] > 240 && after[70 * 160 + 120] < 10)
+        #expect(frames[1].changedRect == [0, 0, 160, 120])
+        #expect(frames[2].changedRect == [])
+        #expect(frames.allSatisfy { $0.changedRects == nil })
+    }
+
     @Test func aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() throws {
         var frames: [CapturedFrame] = []
         let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
