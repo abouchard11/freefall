@@ -3,6 +3,46 @@ import Testing
 @testable import FreefallClient
 
 struct FrameGateDriftTests {
+    @Test func scrollingPastIdenticalControlsStillInvalidatesTheOldTarget() {
+        // Each row has a left label, an identical checkbox and a right label.
+        // Moving all rows up one changes both labels but no checkbox pixels.
+        var gate = FrameGate()
+        var history = FrameHistory()
+        for offset in 0...1 {
+            var grid = [UInt8](repeating: 240, count: FrameGate.cols * FrameGate.rows)
+            for i in 0..<9 {
+                let row = i + offset
+                for y in (38 + 10 * i)..<(42 + 10 * i) {
+                    let start = y * FrameGate.cols
+                    for x in 36..<(56 + 4 * row) { grid[start + x] = 50 }
+                    for x in 126..<130 { grid[start + x] = 40 }
+                    for x in 172..<(222 - 4 * row) { grid[start + x] = 80 }
+                }
+            }
+            let rect = gate.feed(grid, width: 1280, height: 800)
+            history.record(seq: UInt32(offset + 1), ts: Double(offset), changedRect: rect, changedRects: gate.changedRects)
+        }
+        #expect(gate.changedRects?.count == 18)
+        #expect(!history.isStale(seq: 1, now: 1.5, point: (640, 400)))
+        #expect(history.isStale(seq: 1, now: 2, point: (640, 400)))
+    }
+
+    @Test func aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() throws {
+        var frames: [CapturedFrame] = []
+        let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
+        c.secureFields = { _ in .hold(.noBounds) }
+        let pb = try SecureFieldMaskTests.white()
+        let area = SecureFieldMaskTests.area
+        c.emit(pb, width: 160, height: 120, changed: [70, 50, 20, 20], area: area)
+        #expect(frames.isEmpty)
+        c.secureFields = { _ in .mask([]) }
+        for _ in 0..<2 { c.emit(pb, width: 160, height: 120, changed: [], area: area) }
+        try #require(frames.count == 2)
+        #expect(frames[0].changedRect == [0, 0, 160, 120])
+        #expect(frames[0].changedRects == nil)
+        #expect(frames[1].changedRect == [])
+    }
+
     @Test func reportsGradualChangesAgainstTheLastChangedFrame() {
         var gate = FrameGate(threshold: 6)
         var grid = [UInt8](repeating: 80, count: FrameGate.cols * FrameGate.rows)

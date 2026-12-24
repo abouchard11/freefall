@@ -76,6 +76,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     var stream: SCStream?
     let queue = DispatchQueue(label: "freefall.capture")
     var gate = FrameGate()
+    // The sample grid advances before masking and encoding. If a changed
+    // frame never reaches history, the next send must cover that gap.
+    private var missedChange = false
     var seq: UInt32 = 0
     var lastSent: Double = -1
     let ci = CIContext(options: [.cacheIntermediates: false])
@@ -617,6 +620,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, rects: [[Int]]? = nil, area: DisplayGeometry,
               captured: Double? = nil) {
         guard !stopped else { return }
+        let resync = missedChange
+        if changed?.isEmpty != true { missedChange = true }
         let jpeg: Data?
         var windows: Int?
         if options.guardsFrames {
@@ -638,7 +643,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             jpeg = Self.jpeg(image, quality: options.jpegQuality, context: ci)
         }
         guard let jpeg, !stopped else { return }
-        send(jpeg, width: width, height: height, changed: changed, rects: rects, area: area, windows: windows, captured: captured)
+        missedChange = false
+        send(jpeg, width: width, height: height, changed: resync ? [0, 0, width, height] : changed,
+             rects: resync ? nil : rects, area: area, windows: windows, captured: captured)
     }
 
     /// True while the bound process still runs under its pid. Once it exits
