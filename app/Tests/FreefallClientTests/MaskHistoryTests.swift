@@ -1,10 +1,11 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import Testing
 @testable import FreefallClient
 @testable import FreefallCore
 
-/// The raw pixels stay white. Only the masks applied after the grid change.
+/// Account for changes applied after the raw pixel grid is sampled.
 struct MaskHistoryTests {
     @Test func aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() throws {
         var frames: [CapturedFrame] = []
@@ -25,8 +26,8 @@ struct MaskHistoryTests {
         try #require(frames.count == 6)
         #expect(MaskTests.luma(frames[1].jpeg).px[20 * 160 + 60] < 10)
         #expect(MaskTests.luma(frames[4].jpeg).px[20 * 160 + 60] > 240)
-        let full = [0, 0, 160, 120]
-        #expect(frames.map { $0.changedRect } == [[], full, [], [], full, []])
+        let covered = [38, 8, 44, 28]  // includes the 2 px margin
+        #expect(frames.map { $0.changedRect } == [[], covered, [], [], covered, []])
     }
 
     @Test func movingAPrivateWindowInvalidatesHistoryOnlyAfterASend() throws {
@@ -42,7 +43,7 @@ struct MaskHistoryTests {
         heartbeat()
         heartbeat()
         try #require(box.frames.count == 3)
-        #expect(box.frames[1].changedRect == [0, 0, 160, 120])
+        #expect(box.frames[1].changedRect == [20, 20, 120, 60])
         #expect(box.frames[2].changedRect == [])
     }
 }
