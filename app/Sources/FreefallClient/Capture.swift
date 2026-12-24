@@ -60,7 +60,10 @@ public struct CaptureOptions: Sendable {
     /// Fewer pixels to encode and upload, fewer image tokens, and larger
     /// targets for the model to point at. The window mask still applies.
     public var cropToTarget = true
-    public var displayID: CGDirectDisplayID = CGMainDisplayID()
+    public var displayID: CGDirectDisplayID = CGMainDisplayID() {
+        didSet { displayPinned = true }
+    }
+    private(set) var displayPinned = false
     public init() {}
 }
 
@@ -76,6 +79,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// never sent to the brain.
     public var onLog: ((String) -> Void)?
     var stream: SCStream?
+    var onInterruption: ((CaptureInterruption) -> Void)?
+    var requiredProcess: ProcessIdentity?
+    private var screenObserver: NSObjectProtocol?
     let queue = DispatchQueue(label: "freefall.capture")
     var gate = FrameGate()
     var seq: UInt32 = 0
@@ -141,12 +147,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         // With a target app, capture the display that holds its first
         // on-screen window (it may live on a secondary display).
         var displayID = options.displayID
-        if let app = targetApp, let w = content.windows.first(where: {
+        if !options.displayPinned, let app = targetApp, let w = content.windows.first(where: {
             $0.owningApplication?.processID == app.processID && $0.isOnScreen && $0.windowLayer == 0
         }), let d = content.displays.first(where: { $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) }) {
             displayID = d.displayID
         }
-        guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+        // The display may have disappeared since it was selected. Never
+        // substitute an arbitrary display for the one chosen by the session.
+        guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else {
             throw NSError(domain: "Freefall", code: 1, userInfo: [NSLocalizedDescriptionKey: "no display to capture"])
         }
         fullDisplay = Displays.geometry(for: scDisplay.displayID)
@@ -158,6 +166,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             // Bind to this process instance (pid + start time) for the whole
             // capture; a later owner of the same pid is never captured.
             guard let app = targetApp, let id = ProcessIdentity.of(app.processID) else { throw Self.stoppedError }
+            guard acceptsProcess(id) else { throw Self.stoppedError }
             filter = Self.appFilter(scDisplay, app: app)
             bound = id
             // Crop only here, to the process matched and bound above.
@@ -183,7 +192,10 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [self] in
             snapshotFilter = filter
             lastCallback = clock.now()
-            if !stopped { startWatchdog() }
+            if !stopped {
+                startWatchdog()
+                watchDisplay()
+            }
         }
         if stopped { stop() }  // stop() raced the asynchronous start
     }
@@ -348,7 +360,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     func refreshRegionIfDue() {
         guard let id = bound, !regionPending, clock.now() - lastRegionCheck >= 1 else { return }
         lastRegionCheck = clock.now()
-        if followDisplay(id) { return }
+        if !options.displayPinned && followDisplay(id) { return }
         guard let pid = targetPID, let s = stream else { return }
         if let onLog {
             // Diagnostics: every change in the process's windows (any layer,
@@ -405,7 +417,10 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     /// Capture-queue state for region switches (see refreshRegionIfDue).
-    var regionPending = false
+    var regionBegan: Double = 0
+    var regionPending = false {
+        didSet { if regionPending && !oldValue { regionBegan = clock.now() } }
+    }
     var regionSince: UInt64 = 0
 
     /// The geometry `pb` was captured with, or nil when the frame may belong
@@ -454,7 +469,29 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    public func stop() {
+    func acceptsProcess(_ candidate: ProcessIdentity) -> Bool {
+        requiredProcess == nil || requiredProcess == candidate
+    }
+
+    /// The OS can remove a display without reporting a stream error. Inspect
+    /// the actual source, including its origin, not the current pointer.
+    private func watchDisplay() {
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.queue.async { [weak self] in self?.checkDisplay() }
+        }
+        checkDisplay()  // a change during startCapture
+    }
+
+    func checkDisplay() {
+        guard !stopped, !displays().contains(fullDisplay) else { return }
+        interrupt(.display)
+    }
+
+    public func stop() { retire {} }
+
+    func retire(_ done: @escaping () -> Void) {
         if let o = drawObserver { NotificationCenter.default.removeObserver(o); drawObserver = nil }
         stopLock.lock()
         _stopped = true
@@ -462,10 +499,16 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [self] in
             watchdog?.cancel()
             watchdog = nil
+            if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
+            screenObserver = nil
         }
         let s = stream
         stream = nil
-        Task { try? await s?.stopCapture() }
+        guard let s else { return done() }
+        Task {
+            try? await s.stopCapture()
+            DispatchQueue.main.async { done() }
+        }
     }
 
     /// The target process instance this capture is bound to (nil without a target app).
@@ -539,26 +582,45 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onError?("capture stopped: \(error.localizedDescription)")
+        interrupt(CaptureInterruption.streamError(error))
+    }
+
+    /// Stop accepting old pixels immediately, including late snapshots.
+    /// The session retires the stream before opening its replacement.
+    func interrupt(_ reason: CaptureInterruption) {
+        let first = stopLock.withLock {
+            let wasStopped = _stopped
+            _stopped = true
+            return !wasStopped
+        }
+        guard first || reason == .ended else { return }
+        if let onInterruption { onInterruption(reason) }
+        else if first {
+            stop()
+            onError?("capture stopped")
+        }
     }
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen else { return }
-        lastCallback = clock.now()
-        guard sb.isValid, let pb = sb.imageBuffer else { return }
+        guard !stopped, sb.isValid, let pb = sb.imageBuffer else { return }
         let info = (CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first
         let displayTime = (info?[.displayTime] as? NSNumber)?.uint64Value
         // When these pixels were on screen (an idle frame: nothing changed
         // since), so the brain can place the frame after an input it saw
         // posted even when the frame beats that input's acknowledgement.
         let captured = displayTime.flatMap { clock.at(hostTicks: $0) }
-        let status = (info?[.status] as? Int).flatMap { SCFrameStatus(rawValue: $0) }
+        let raw = info?[.status] as? Int
+        let status = raw.flatMap { SCFrameStatus(rawValue: $0) }
+        if raw != nil && status == nil { return }
         process(pb, status: status, displayTime: displayTime, captured: captured)
     }
 
     // MARK: Quiet streams (public #1307)
 
-    /// When the stream last called back (session clock).
+    /// Last usable sample or snapshot, even if the image is stationary
+    /// or privacy checks prevent transmission. Runs on the capture queue.
+    var snapshotTried = false
     var lastCallback: Double = -1
     var snapshotPending = false
     var watchdog: DispatchSourceTimer?
@@ -579,9 +641,19 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// frame: same geometry check, Private-mode binding and password mask.
     /// New pixels, never an old frame with a new time. Runs on the capture queue.
     func quietTick() {
-        guard !stopped, !snapshotPending, !regionPending else { return }
+        guard !stopped else { return }
         let asked = clock.now()
+        // Give the existing quiet-screen fallback a chance first. A failed
+        // or hung request must not suppress the watchdog indefinitely.
+        let timeout = max(5, 4 * options.heartbeat)
+        if ((snapshotTried || snapshotPending) && asked - lastCallback >= timeout) ||
+            (regionPending && asked - regionBegan >= timeout) {
+            interrupt(.silent)
+            return
+        }
+        guard !snapshotPending, !regionPending else { return }
         guard asked - lastCallback >= options.heartbeat, asked - lastSent >= options.heartbeat else { return }
+        snapshotTried = true
         snapshotPending = true
         let generation = filterGeneration
         snapshot(configuration(for: display)) { [weak self] pb in
@@ -608,12 +680,15 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// One picture from the stream or a quiet-stream snapshot. `status` nil:
     /// a complete frame.
     func process(_ pb: CVPixelBuffer, status: SCFrameStatus?, displayTime: UInt64?, captured: Double?) {
+        guard !stopped else { return }
         refreshRegionIfDue()
         // This frame's own geometry: masking and mapping never use another config's.
         guard let area = geometry(of: pb, displayTime: displayTime) else { return }
         // Only complete frames carry new pixels; idle/blank/suspended do not.
         if let status, status != .complete {
             if status != .idle { return }
+            lastCallback = clock.now()
+            snapshotTried = false
             heartbeatIfDue(pb, area: area, captured: captured)
             return
         }
@@ -625,6 +700,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         CVPixelBufferUnlockBaseAddress(pb, .readOnly)
         guard let grid else { return }
+        lastCallback = clock.now()
+        snapshotTried = false
         let changed = gate.feed(grid, width: w, height: h)
         if changed != nil || clock.now() - lastSent >= options.heartbeat {
             // An empty rect marks a heartbeat: same picture, nothing to re-check.
