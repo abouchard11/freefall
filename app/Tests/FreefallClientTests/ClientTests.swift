@@ -1026,6 +1026,62 @@ import Testing
         }
     }
 
+    @MainActor @Test func idleWakeRearmsAfterEachAnimationAndStopsOnHide() throws {
+        let c = OverlayController()
+        c.readPointer = { .zero }
+        c.model.followPointer = false
+        c.model.visible = false
+        c.startStepping()
+        defer { c.hide() }
+        for _ in 0..<3 {
+            c.timer?.fire()
+            let idle = try #require(c.timer)
+            #expect(idle.timeInterval == 0.25)
+            idle.fire()  // Publishing the resting pose must not wake the timer.
+            #expect(c.timer === idle)
+            c.model.state = .thinking
+            let active = try #require(c.timer)
+            #expect(!idle.isValid && active.timeInterval == 1.0 / 60)
+            c.model.state = .working
+            active.fire()
+            #expect(c.timer === active && active.isValid)
+            c.model.state = .idle
+        }
+        c.timer?.fire()
+        #expect(c.timer?.timeInterval == 0.25)
+        c.hide()
+        c.model.clickRipple(at: .zero)
+        #expect(c.timer == nil)
+    }
+
+    @Test func quietNonzeroAudioLetsTheMeterSettleAndWakeAgain() {
+        let quiet = AudioLevel.level([104, -104])
+        #expect(quiet > 0 && quiet < 0.001)
+        let m = BuddyModel()
+        m.micLevel = 0.5
+        let start = BuddyModel.now
+        for i in 1...300 {
+            m.setMicLevel(quiet)
+            m.advance(pointer: .zero, now: start + Double(i) / 60)
+        }
+        #expect(m.micLevel == 0)
+        #expect(!m.wantsFastSteps)
+        m.setMicLevel(0.001)
+        #expect(!m.wantsFastSteps)
+        m.setMicLevel(0.5)
+        #expect(m.wantsFastSteps)
+    }
+
+    @Test func aPausedCompanionCanRestButStillAnimates() {
+        let c = OverlayController()
+        c.model.state = .paused
+        #expect(c.nextInterval() == 1.0 / 12)
+        c.model.visible = false
+        #expect(c.nextInterval() == 0.25)
+        c.model.clickRipple(at: .zero)
+        #expect(c.nextInterval() == 1.0 / 60)
+    }
+
     @MainActor @Test func activeStepsKeepOneRepeatingTimer() throws {
         let c = OverlayController()
         c.readPointer = { .zero }

@@ -229,7 +229,8 @@ public final class OverlayController {
     var readPointer: () -> CGPoint = { Displays.pointer }
     var lastPointer: CGPoint = .zero
     var fastUntil: Double = 0
-    private var activity = Set<AnyCancellable>()
+    private static let activeInterval = 1.0 / 60
+    private var idleWake: AnyCancellable?
     private var stepping = false
 
     public init(model: BuddyModel = BuddyModel()) {
@@ -251,7 +252,7 @@ public final class OverlayController {
     }
 
     public func hide() {
-        activity.removeAll()
+        idleWake = nil
         timer?.invalidate()
         timer = nil
         panels.forEach { $0.orderOut(nil) }
@@ -292,49 +293,49 @@ public final class OverlayController {
     func startStepping() {
         lastPointer = readPointer()
         fastUntil = 0
-        activity.removeAll()
-        // A new prompt, flight or drawing must not wait for a hidden
-        // companion's next quarter-second poll. Ignore our own pose updates.
-        model.objectWillChange.merge(with: model.animationStarted, drawing.store.$board.dropFirst().map { _ in () })
-            .sink { [weak self] _ in
-                guard let self, !self.stepping, self.timer != nil else { return }
-                self.schedule(every: 1.0 / 60)
-            }
-            .store(in: &activity)
-        schedule(every: 1.0 / 60)
+        schedule(every: Self.activeInterval)
     }
 
     // Keep a repeating timer at each rate. Re-arming a one-shot after
     // drawing would add the cost of the step to every frame interval.
     private func schedule(every interval: Double) {
-        if let timer, timer.isValid, timer.timeInterval == interval { return }
         timer?.invalidate()
+        idleWake = nil
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             self.stepping = true
             self.step()
             self.stepping = false
-            if self.timer === timer { self.schedule(every: self.nextInterval()) }
+            guard self.timer === timer else { return }
+            let next = self.nextInterval()
+            if next != interval { self.schedule(every: next) }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+
+        // An active timer is already running at full speed. Only listen
+        // while idle, so each animated pose avoids a redundant wake-up.
+        guard interval != Self.activeInterval else { return }
+        idleWake = model.objectWillChange.merge(with: model.animationStarted, drawing.store.$board.dropFirst().map { _ in () })
+            .sink { [weak self] _ in
+                guard let self, !self.stepping, self.timer != nil else { return }
+                self.schedule(every: Self.activeInterval)
+            }
     }
 
+    /// Drawings, clicks and confirmations continue when hidden. Pointer
+    /// motion needs the fast rate only while the buddy is visible.
     func nextInterval() -> Double {
-        Self.stepInterval(visible: model.visible, fast: fast)
-    }
-
-    /// True while flying, talking, counting down, drawing or following the
-    /// pointer. Drawings, clicks and confirmations go on while the buddy is
-    /// hidden; following the pointer does not show then, so it does not count.
-    var fast: Bool {
-        (model.visible && BuddyModel.now < fastUntil) || model.wantsFastSteps || !drawing.store.items.isEmpty
+        if model.wantsFastSteps { return Self.activeInterval }
+        let visible = model.visible
+        let fast = (visible && BuddyModel.now < fastUntil) || !drawing.store.items.isEmpty
+        return Self.stepInterval(visible: visible, fast: fast)
     }
 
     /// 60 Hz while something animates, hidden buddy or not; otherwise the
     /// idle breath at 12 Hz, or 4 Hz when the buddy is hidden.
     static func stepInterval(visible: Bool, fast: Bool) -> Double {
-        if fast { return 1.0 / 60 }
+        if fast { return activeInterval }
         return visible ? 1.0 / 12 : 0.25
     }
 
@@ -345,10 +346,11 @@ public final class OverlayController {
         if hypot(pointer.x - lastPointer.x, pointer.y - lastPointer.y) > 0.5 { fastUntil = now + 0.4 }
         lastPointer = pointer
         let tip = model.pose.tip
-        model.advance(pointer: pointer)
+        model.advance(pointer: pointer, now: now)
+        let pose = model.pose
         // Returning from Guide or Working can move the tip while the pointer is still.
-        if hypot(model.pose.tip.x - tip.x, model.pose.tip.y - tip.y) > 0.5 { fastUntil = now + 0.4 }
-        drawing.step(pointer: pointer, now: model.pose.time)
+        if hypot(pose.tip.x - tip.x, pose.tip.y - tip.y) > 0.5 { fastUntil = now + 0.4 }
+        drawing.step(pointer: pointer, now: pose.time)
         // Clicks pass through except over a pill.
         let pill = model.pillRect?.insetBy(dx: -2, dy: -2)
         // The pill takes clicks once the pointer reaches it, so drive mode

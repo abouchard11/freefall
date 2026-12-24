@@ -112,11 +112,11 @@ public final class BuddyModel: ObservableObject {
     /// callback. The overlay steps at 60 Hz then and breathes at 12 Hz
     /// otherwise (see `OverlayController.stepInterval`).
     public var wantsFastSteps: Bool {
-        if state != .idle && state != .listening { return true }
-        if micLevel > 0.001 || rawLevel > 0.001 { return true }
-        if flight != nil || tracePath != nil || !landing.isEmpty { return true }
-        if bubble != nil || confirm != nil || errorStart != nil || ripple != nil || burstStart != nil || !ink.isEmpty { return true }
-        return false
+        if flight != nil || tracePath != nil || !landing.isEmpty || errorStart != nil { return true }
+        if rawLevel > 0 || ripple != nil { return true }
+        let current = state
+        if current != .idle && current != .listening && current != .paused { return true }
+        return micLevel > Self.quietLevel || bubble != nil || confirm != nil || burstStart != nil || !ink.isEmpty
     }
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
@@ -128,7 +128,8 @@ public final class BuddyModel: ObservableObject {
     var lastStateChange: Double = 0
     var errorStart: Double?
     var stateReset: Double?
-    var rawLevel: Double = 0
+    private static let quietLevel = 0.001
+    private var rawLevel: Double = 0
 
     public init() {
         let p = Displays.pointer
@@ -236,9 +237,11 @@ public final class BuddyModel: ObservableObject {
     let animationStarted = PassthroughSubject<Void, Never>()
 
     public func setMicLevel(_ level: Double) {
-        let wasQuiet = rawLevel <= 0.001
-        rawLevel = min(1, max(0, level))
-        if wasQuiet && rawLevel > 0.001 { animationStarted.send() }
+        // Use the same silence threshold for waking and finishing the
+        // release. Tiny nonzero samples must not keep the meter running.
+        let wasQuiet = rawLevel == 0
+        rawLevel = level > Self.quietLevel ? min(1, level) : 0
+        if wasQuiet && rawLevel > 0 { animationStarted.send() }
     }
 
     public func draw(_ i: Ink) {
