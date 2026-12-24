@@ -1000,6 +1000,44 @@ import Testing
         #expect(BuddyState(label: "whatever") == .idle)
     }
 
+    @MainActor @Test func activityWakesAHiddenOverlayBeforeItsNextIdlePoll() throws {
+        for event in ["confirm", "flight", "audio", "drawing"] {
+            let c = OverlayController()
+            c.readPointer = { .zero }
+            c.model.visible = false
+            c.startStepping()
+            defer { c.hide() }
+            c.timer?.fire()  // now sleeping for 250 ms
+            let sleeping = try #require(c.timer)
+            #expect(sleeping.isValid && sleeping.timeInterval == 0.25)
+            switch event {
+            case "confirm": c.model.requestConfirm(id: "test", summary: "Check", countdown: 3)
+            case "flight": c.model.fly(to: CGPoint(x: 200, y: 120)) {}
+            case "audio": c.model.setMicLevel(0.7)
+            default:
+                try c.drawing.store.add(DrawItem(spec: DrawSpec(shape: .box, text: "Save", id: "save"),
+                    place: DrawPlacement(rect: CGRect(x: 100, y: 100, width: 200, height: 80)), start: BuddyModel.now))
+            }
+            let awake = try #require(c.timer)
+            #expect(awake.isValid && awake.timeInterval == 1.0 / 60, "Still asleep for \(event)")
+            c.hide()
+            c.model.setMicLevel(0.4)
+            #expect(c.timer == nil)
+        }
+    }
+
+    @MainActor @Test func activeStepsKeepOneRepeatingTimer() throws {
+        let c = OverlayController()
+        c.readPointer = { .zero }
+        c.model.set(state: .working)
+        c.startStepping()
+        defer { c.hide() }
+        let timer = try #require(c.timer)
+        timer.fire()
+        #expect(timer.isValid && c.timer === timer)
+        #expect(abs(timer.timeInterval - 1.0 / 60) < 0.00001)
+    }
+
     @MainActor @Test func overlayTimerSlowsWhenIdle() async throws {
         // Use the real timer without showing any windows or tracking the user's pointer.
         let c = OverlayController()

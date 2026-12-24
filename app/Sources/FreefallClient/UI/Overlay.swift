@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Transparent panel covering one screen at screen-saver level. Click-through
@@ -228,6 +229,8 @@ public final class OverlayController {
     var readPointer: () -> CGPoint = { Displays.pointer }
     var lastPointer: CGPoint = .zero
     var fastUntil: Double = 0
+    private var activity = Set<AnyCancellable>()
+    private var stepping = false
 
     public init(model: BuddyModel = BuddyModel()) {
         self.model = model
@@ -248,6 +251,7 @@ public final class OverlayController {
     }
 
     public func hide() {
+        activity.removeAll()
         timer?.invalidate()
         timer = nil
         panels.forEach { $0.orderOut(nil) }
@@ -288,24 +292,32 @@ public final class OverlayController {
     func startStepping() {
         lastPointer = readPointer()
         fastUntil = 0
-        schedule(after: 1.0 / 60)
+        activity.removeAll()
+        // A new prompt, flight or drawing must not wait for a hidden
+        // companion's next quarter-second poll. Ignore our own pose updates.
+        model.objectWillChange.merge(with: model.animationStarted, drawing.store.$board.dropFirst().map { _ in () })
+            .sink { [weak self] _ in
+                guard let self, !self.stepping, self.timer != nil else { return }
+                self.schedule(every: 1.0 / 60)
+            }
+            .store(in: &activity)
+        schedule(every: 1.0 / 60)
     }
 
-    /// One-shot timer, re-armed after every step: the rate follows what the
-    /// companion is doing, so an idle overlay is not redrawn 60 times a
-    /// second. The idle breath is slow enough for 12 Hz, and a hidden
-    /// companion with nothing to animate only checks for changes 4 times a second.
-    private func schedule(after delay: Double) {
+    // Keep a repeating timer at each rate. Re-arming a one-shot after
+    // drawing would add the cost of the step to every frame interval.
+    private func schedule(every interval: Double) {
+        if let timer, timer.isValid, timer.timeInterval == interval { return }
         timer?.invalidate()
-        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.stepping = true
+            self.step()
+            self.stepping = false
+            if self.timer === timer { self.schedule(every: self.nextInterval()) }
+        }
         RunLoop.main.add(t, forMode: .common)
         timer = t
-    }
-
-    private func tick() {
-        guard timer != nil else { return }  // hidden since it was scheduled
-        step()
-        if timer != nil { schedule(after: nextInterval()) }
     }
 
     func nextInterval() -> Double {

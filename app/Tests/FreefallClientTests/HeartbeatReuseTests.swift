@@ -31,7 +31,10 @@ import Testing
             options.targetApp = String(getpid())
         }
         let c = ScreenCapturer(options: options, clock: SessionClock()) { box.frames.append($0) }
-        if privateMode { c.bound = try #require(ProcessIdentity.of(getpid())) }
+        if privateMode {
+            c.bound = ProcessIdentity.of(getpid())
+            try #require(c.bound != nil)
+        }
         c.secureFields = { _ in box.verdict }
         c.passwordManagerWindows = { box.vaults }
         c.appWindows = { _ in box.windows }
@@ -52,6 +55,31 @@ import Testing
         try #require(cached)
         c.lastEncoded?.jpeg = Self.marker
         return (c, box)
+    }
+
+    @Test func aHoldOrAChangedFrameReleasesTheCachedPicture() throws {
+        let (c, box) = try primed()
+        box.verdict = .hold(.noAccess)
+        try heartbeat(c)
+        #expect(box.frames.count == 1)
+        #expect(c.lastEncoded == nil)
+        box.verdict = .mask([])
+        try heartbeat(c)
+        try #require(box.frames.count == 2)
+        #expect(box.frames[1].jpeg != Self.marker)
+        c.emit(try SecureFieldMaskTests.white(), width: 160, height: 120, changed: [0, 0, 10, 10], area: Self.area)
+        #expect(box.frames.count == 3)
+        #expect(c.lastEncoded == nil)
+    }
+
+    @Test func aNonBGRABufferCannotMatchACachedPicture() throws {
+        var buffer: CVPixelBuffer?
+        // Adequate padding even for the old four-byte reader.
+        CVPixelBufferCreate(nil, 8, 8, kCVPixelFormatType_OneComponent8,
+                            [kCVPixelBufferBytesPerRowAlignmentKey: 64] as CFDictionary, &buffer)
+        let pixels = try #require(buffer)
+        try #require(CVPixelBufferGetBytesPerRow(pixels) >= 32)
+        #expect(ScreenCapturer.digest(pixels) == nil)
     }
 
     @Test func anUnchangedPictureIsNotEncodedAgain() throws {

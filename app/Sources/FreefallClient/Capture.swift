@@ -659,6 +659,10 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) {
         guard !stopped else { return }
+        // A hold, encoding failure or ordinary change drops the cached
+        // picture. Only a successfully validated heartbeat can retain it.
+        let previous = lastEncoded
+        lastEncoded = nil
         // Read fresh for every frame, a heartbeat on an unchanged picture
         // included: a hold, an exited process or a password manager window
         // that just opened counts even when no pixel changed.
@@ -684,7 +688,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                                  pixels: changed?.isEmpty == true ? Self.digest(pb) : nil)
         let jpeg: Data
         var windows: Int?
-        if inputs.pixels != nil, let last = lastEncoded, last.inputs == inputs {
+        if inputs.pixels != nil, let last = previous, last.inputs == inputs {
             // The same picture with the same masks: nothing to encode.
             jpeg = last.jpeg
             windows = last.windows
@@ -699,20 +703,22 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let data = Self.jpeg(image, quality: options.jpegQuality, context: ci) else { return }
                 jpeg = data
             }
-            lastEncoded = (inputs, jpeg, windows)
         }
         // The process may have exited while encoding: drop the frame.
         if let id, !boundAlive(id) { return }
         guard !stopped else { return }
+        if inputs.pixels != nil { lastEncoded = (inputs, jpeg, windows) }
         send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
     }
 
     /// A hash of every pixel in `pb` (32-bit BGRA), or nil when it cannot be read.
     static func digest(_ pb: CVPixelBuffer) -> Int? {
-        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
         let stride = CVPixelBufferGetBytesPerRow(pb), row = CVPixelBufferGetWidth(pb) * 4
+        guard stride >= row else { return nil }
         var hasher = Hasher()
         for y in 0..<CVPixelBufferGetHeight(pb) {
             hasher.combine(bytes: UnsafeRawBufferPointer(start: base + y * stride, count: row))

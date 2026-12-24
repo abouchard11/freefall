@@ -6,7 +6,7 @@ import SwiftUI
 
 /// State of the companion and everything around it (label pill, bubble,
 /// confirmation pill, ink). Positions are Quartz global points. Advanced at
-/// 60 Hz by `OverlayController`; views read `pose` and the published fields.
+/// up to 60 Hz by `OverlayController`; views read `pose` and the published fields.
 public final class BuddyModel: ObservableObject {
     public struct Pose: Equatable {
         public var tip: CGPoint = .zero
@@ -232,7 +232,14 @@ public final class BuddyModel: ObservableObject {
         confirm = c
     }
 
-    public func setMicLevel(_ level: Double) { rawLevel = min(1, max(0, level)) }
+    // Flights and raw mic input start before the next published pose.
+    let animationStarted = PassthroughSubject<Void, Never>()
+
+    public func setMicLevel(_ level: Double) {
+        let wasQuiet = rawLevel <= 0.001
+        rawLevel = min(1, max(0, level))
+        if wasQuiet && rawLevel > 0.001 { animationStarted.send() }
+    }
 
     public func draw(_ i: Ink) {
         ink.append(i)
@@ -296,6 +303,7 @@ public final class BuddyModel: ObservableObject {
 
     /// Fly the tip to a global point; `then` runs 50 ms after landing (the click).
     public func fly(to target: CGPoint, then: (() -> Void)? = nil) {
+        animationStarted.send()
         let t = Self.now
         holdUntil = nil
         previewing = false
