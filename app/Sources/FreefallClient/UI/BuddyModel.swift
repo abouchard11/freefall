@@ -114,6 +114,9 @@ public final class BuddyModel: ObservableObject {
     public var wantsFastSteps: Bool {
         if flight != nil || tracePath != nil || !landing.isEmpty || errorStart != nil { return true }
         if rawLevel > 0 || ripple != nil { return true }
+        // Wake just before a Guide hold ends so the first spring step back
+        // to a still pointer doesn't span an entire 12 Hz idle tick.
+        if let end = holdUntil, visible, followPointer, end - pose.time <= 0.1 { return true }
         let current = state
         if current != .idle && current != .listening && current != .paused { return true }
         return micLevel > Self.quietLevel || bubble != nil || confirm != nil || burstStart != nil || !ink.isEmpty

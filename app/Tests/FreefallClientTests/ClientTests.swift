@@ -1124,6 +1124,70 @@ import Testing
         #expect(c.nextInterval() == 1.0 / 60)
     }
 
+    @MainActor @Test func unlabeledGuidePointStartsItsReturnAtFullRate() throws {
+        let c = OverlayController()
+        let target = CGPoint(x: Theme.Buddy.restOffset.width + 690, y: Theme.Buddy.restOffset.height)
+        c.model.point(to: target)
+        let end = try #require(c.model.holdUntil)
+        c.model.advance(pointer: .zero, now: end - 1)  // landed, no label or ripple
+        #expect(c.nextInterval() == 1.0 / 12)
+
+        // An idle tick here would span the end of the hold.
+        var t = end - 0.08
+        c.model.advance(pointer: .zero, now: t)
+        c.model.visible = false
+        #expect(c.nextInterval() == 0.25)
+        c.model.visible = true
+        c.model.followPointer = false
+        #expect(c.nextInterval() == 1.0 / 12)
+        c.model.followPointer = true
+        while t < end {
+            #expect(c.model.pose.tip == target)
+            let interval = c.nextInterval()
+            #expect(interval == 1.0 / 60)
+            t += interval
+            c.model.advance(pointer: .zero, now: t)
+        }
+        let firstStep = target.x - c.model.pose.tip.x
+        #expect(firstStep > 0)
+        #expect(firstStep < 70)  // a 12 Hz first step jumps 207 points
+    }
+
+    @Test func aBubbleAloneKeepsFastStepsUntilItExpires() {
+        let c = OverlayController()
+        c.model.say("Ready")
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.model.advance(pointer: .zero, now: BuddyModel.now + 10)
+        #expect(c.nextInterval() == 1.0 / 12)
+    }
+
+    @Test func inkAloneKeepsFastStepsUntilItFades() {
+        let c = OverlayController()
+        let end = BuddyModel.now + 6
+        c.model.draw(.init(shape: "circle", rect: .zero, color: .blue, until: end))
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.model.advance(pointer: .zero, now: end + 1)
+        #expect(c.nextInterval() == 1.0 / 12)
+    }
+
+    @MainActor @Test func aKeptDrawingAloneKeepsFastStepsUntilCleared() throws {
+        let c = OverlayController()
+        try c.drawing.store.add(DrawItem(spec: DrawSpec(shape: .box, keep: true),
+            place: DrawPlacement(rect: CGRect(x: 10, y: 20, width: 120, height: 40)), start: BuddyModel.now))
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.drawing.store.clear(byUser: false)
+        #expect(c.nextInterval() == 1.0 / 12)
+    }
+
+    @Test func aDoneBurstKeepsFastStepsAfterTheStateReturnsToIdle() {
+        let c = OverlayController()
+        c.model.set(state: .done)
+        c.model.set(state: .idle)
+        #expect(c.nextInterval() == 1.0 / 60)
+        c.model.advance(pointer: .zero, now: BuddyModel.now + 1)
+        #expect(c.nextInterval() == 1.0 / 12)
+    }
+
     @Test func overlayStepsFasterOnlyWhileSomethingAnimates() {
         // 60 Hz while flying, talking, counting down, drawing or moving the pointer.
         #expect(OverlayController.stepInterval(visible: true, fast: true) == 1.0 / 60)
