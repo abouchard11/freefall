@@ -639,30 +639,41 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) {
         guard !stopped else { return }
-        let jpeg: Data?
-        var windows: Int?
+        let id: ProcessIdentity?
+        let fields: [CGRect]
+        let shown: [(x: Double, y: Double, w: Double, h: Double)]?
         if options.guardsFrames {
             // Private mode: only while the bound process instance is
             // alive, and only the pixels inside its own window rectangles,
             // whatever the capture filter returned. No window here: send nothing.
-            guard let id = bound, boundAlive(id), let fields = maskFields(.app(id.pid)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
-            guard let out = Self.maskedJPEG(image, windows: appWindows(id.pid),
-                                            width: width, height: height, area: area, quality: options.jpegQuality, context: ci)
-            else { return }
-            windows = out.windows
-            jpeg = out.jpeg
-            // The process may have exited while encoding: drop the frame.
-            guard boundAlive(id) else { return }
+            guard let b = bound, boundAlive(b), let f = maskFields(.app(b.pid)) else { return }
+            id = b
+            fields = f + hiddenWindows()
+            shown = appWindows(b.pid)
         } else {
-            guard let fields = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
-            jpeg = Self.jpeg(image, quality: options.jpegQuality, context: ci)
+            guard let f = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
+            id = nil
+            fields = f + hiddenWindows()
+            shown = nil
         }
-        guard let jpeg, !stopped else { return }
-        send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
+        let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields, width: width, height: height, area: area)
+        let jpeg: Data
+        var windows: Int?
+        if let shown {
+            guard let out = Self.maskedJPEG(image, windows: shown, width: width, height: height, area: area,
+                                            quality: options.jpegQuality, context: ci) else { return }
+            jpeg = out.jpeg
+            windows = out.windows
+        } else {
+            guard let data = Self.jpeg(image, quality: options.jpegQuality, context: ci) else { return }
+            jpeg = data
+        }
+        // The process may have exited while encoding: drop the frame.
+        if let id, !boundAlive(id) { return }
+        guard !stopped else { return }
+        let layout = FrameLayout(width: width, height: height, area: area, hidden: fields,
+                                 shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) })
+        send(jpeg, layout: layout, changed: changed, windows: windows, captured: captured)
     }
 
     /// True while the bound process still runs under its pid. Once it exits
@@ -725,13 +736,38 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return out
     }
 
-    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?, captured: Double? = nil) {
+    /// The grid sees unmasked pixels. Compare the geometry actually used
+    /// for each send, including on heartbeats. A vault can occur in both
+    /// window lists, so order and duplicate rectangles must not matter.
+    struct FrameLayout: Equatable {
+        let width: Int
+        let height: Int
+        let area: DisplayGeometry
+        let hidden: [CGRect]
+        let shown: [CGRect]?
+
+        func sameCoverage(as other: FrameLayout) -> Bool {
+            guard width == other.width, height == other.height, area == other.area else { return false }
+            func sameRects(_ a: [CGRect]?, _ b: [CGRect]?) -> Bool {
+                if a == b { return true }
+                guard let a, let b else { return false }
+                return a.allSatisfy(b.contains) && b.allSatisfy(a.contains)
+            }
+            return sameRects(hidden, other.hidden) && sameRects(shown, other.shown)
+        }
+    }
+    private var lastSentLayout: FrameLayout?
+
+    func send(_ jpeg: Data, layout: FrameLayout, changed: [Int]?, windows: Int?, captured: Double? = nil) {
         seq &+= 1
         let ts = clock.now()
         lastSent = ts
         framesSent += 1
-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
-                              cropped: area != fullDisplay, windows: windows, captured: captured))
+        let layoutChanged = lastSentLayout.map { !$0.sameCoverage(as: layout) } ?? false
+        lastSentLayout = layout
+        let box = layoutChanged ? [0, 0, layout.width, layout.height] : changed
+        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
+                              changedRect: box, cropped: layout.area != fullDisplay, windows: windows, captured: captured))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {
