@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreVideo
 import FreefallCore
 import Testing
@@ -28,31 +29,62 @@ struct FrameGateDriftTests {
         #expect(history.isStale(seq: 1, now: 2, point: (640, 400)))
     }
 
+    func corners(_ pb: CVPixelBuffer, _ value: UInt8) {
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        let pixels = CVPixelBufferGetBaseAddress(pb)!
+        for y in 0..<8 {
+            let stride = CVPixelBufferGetBytesPerRow(pb)
+            memset(pixels + y * stride, Int32(value), 8 * 4)
+            memset(pixels + (112 + y) * stride + 152 * 4, Int32(value), 8 * 4)
+        }
+    }
+
+    @Test func maskingTheCenterOverridesDistantChanges() throws {
+        var frames: [CapturedFrame] = []
+        let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
+        c.display = SecureFieldMaskTests.area
+        c.passwordManagerWindows = { [] }
+        c.secureFields = { _ in .mask([]) }
+        let pb = try SecureFieldMaskTests.white()
+        func process() { c.process(pb, status: nil, displayTime: nil, captured: nil) }
+        process()
+        let center = CGRect(x: -205, y: 65, width: 10, height: 10)
+        c.secureFields = { _ in .mask([center]) }
+        corners(pb, 0)
+        process()
+        corners(pb, 255)
+        process()
+        try #require(frames.count == 3)
+        #expect(MaskTests.luma(frames[0].jpeg).px[60 * 160 + 80] > 240)
+        #expect(MaskTests.luma(frames[1].jpeg).px[60 * 160 + 80] < 10)
+        #expect(frames[1].changedRect == [0, 0, 160, 120])
+        #expect(frames[1].changedRects == nil)
+        #expect(frames[2].changedRects?.count == 2)
+        var history = FrameHistory()
+        for (i, f) in frames.enumerated() {
+            history.record(seq: f.seq, ts: Double(i), changedRect: f.changedRect, changedRects: f.changedRects)
+        }
+        #expect(history.isStale(seq: frames[0].seq, now: 3, point: (80, 60)))
+        #expect(!history.isStale(seq: frames[1].seq, now: 3, point: (80, 60)))
+    }
+
     @Test func aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() throws {
         var frames: [CapturedFrame] = []
         let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
         c.display = SecureFieldMaskTests.area
+        c.passwordManagerWindows = { [] }
         let pb = try SecureFieldMaskTests.white()
         func process() { c.process(pb, status: nil, displayTime: nil, captured: nil) }
         c.secureFields = { _ in .mask([]) }
         process()
-        func corners(_ value: UInt8) {
-            CVPixelBufferLockBaseAddress(pb, [])
-            defer { CVPixelBufferUnlockBaseAddress(pb, []) }
-            let pixels = CVPixelBufferGetBaseAddress(pb)!
-            for y in 0..<8 {
-                let stride = CVPixelBufferGetBytesPerRow(pb)
-                memset(pixels + y * stride, Int32(value), 8 * 4)
-                memset(pixels + (112 + y) * stride + 152 * 4, Int32(value), 8 * 4)
-            }
-        }
-        corners(0)
+        corners(pb, 0)
         process()
         try #require(frames.count == 2)
         #expect(frames[1].changedRects?.count == 2)
         #expect(frames[1].meta.changed_rect == [0, 0, 160, 120])
         c.secureFields = { _ in .hold(.noBounds) }
-        corners(255)
+        corners(pb, 255)
         process()
         #expect(frames.count == 2)
         c.secureFields = { _ in .mask([]) }
