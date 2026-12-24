@@ -185,10 +185,16 @@ extension CaptureRecoveryTests {
                               display: SecureFieldMaskTests.area, changedRect: nil)
         old.onFrame(f)
         old.streamStopped(CaptureInterruption.display)
-        await FlightDispatchTests().waitUntil { s.recovery.waitingSince != nil }
-        #expect(s.recovery.waitingSince != nil && s.lastScreenFrameAt == nil)
-        #expect(s.captureRestart != nil && s.restartsCapture(old))
-        s.cancelCaptureRestart()
+        // Drain both queued callbacks in order. Polling can resume after
+        // the one-second restart has already run on a busy test machine.
+        await withCheckedContinuation { wait in
+            DispatchQueue.main.async {
+                #expect(s.recovery.waitingSince != nil && s.lastScreenFrameAt == nil)
+                #expect(s.captureRestart != nil && s.restartsCapture(old))
+                s.cancelCaptureRestart()
+                wait.resume()
+            }
+        }
         let replacement = s.newCapturer()
         s.capturer = replacement
         old.onFrame(f)
