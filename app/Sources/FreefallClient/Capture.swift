@@ -19,6 +19,8 @@ public struct CapturedFrame: Sendable {
     /// `Mapping` works unchanged.
     public var display: DisplayGeometry
     public var changedRect: [Int]?
+    /// The separate areas inside `changedRect` that changed; stays on the client.
+    public var changedRects: [[Int]]? = nil
     public var cropped = false
     /// Target-app capture: how many of the app's windows the frame shows.
     public var windows: Int?
@@ -78,6 +80,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     var stream: SCStream?
     let queue = DispatchQueue(label: "freefall.capture")
     var gate = FrameGate()
+    // The sample grid advances before masking and encoding. If a changed
+    // frame never reaches history, the next send must cover that gap.
+    private var missedChange = false
     var seq: UInt32 = 0
     var lastSent: Double = -1
     let ci = CIContext(options: [.cacheIntermediates: false])
@@ -628,7 +633,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let changed = gate.feed(grid, width: w, height: h)
         if changed != nil || clock.now() - lastSent >= options.heartbeat {
             // An empty rect marks a heartbeat: same picture, nothing to re-check.
+            let before = framesSent
             emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: captured)
+            if changed != nil && framesSent == before { missedChange = true }
         }
     }
 
@@ -730,8 +737,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let ts = clock.now()
         lastSent = ts
         framesSent += 1
-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
-                              cropped: area != fullDisplay, windows: windows, captured: captured))
+        // A nonempty change comes from the current gate.feed on this
+        // serial queue. An idle callback has no new grid, so never reuse
+        // its predecessor's regions for a heartbeat.
+        let box = missedChange ? [0, 0, width, height] : changed
+        let rects = !missedChange && changed?.isEmpty == false ? gate.changedRects : nil
+        missedChange = false
+        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: box,
+                              changedRects: rects, cropped: area != fullDisplay, windows: windows, captured: captured))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {
