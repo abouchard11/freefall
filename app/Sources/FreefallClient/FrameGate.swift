@@ -57,6 +57,13 @@ public struct FrameGate {
             changedRects = nil
             return [0, 0, width, height]
         }
+        // Every last-reported sample is already inside its cell's range.
+        // An identical grid cannot extend that range. Keep unreported
+        // excursions intact in case the next frame reverses direction.
+        if grid == last {
+            changedRects = []
+            return nil
+        }
         var minC = Int.max, minR = Int.max, maxC = -1, maxR = -1
         // Runs of changed cells, row by row; a run directly below one with the
         // same columns extends it. In cells: (first col, last col, first row, last row).

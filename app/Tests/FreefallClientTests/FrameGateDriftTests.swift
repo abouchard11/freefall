@@ -67,6 +67,19 @@ struct FrameGateDriftTests {
         #expect(frames[3].changedRects == nil)
     }
 
+    @Test func returningToAnIdenticalGridKeepsTheUnreportedRange() {
+        var gate = FrameGate()
+        let base = [UInt8](repeating: 80, count: FrameGate.cols * FrameGate.rows)
+        var grid = base
+        _ = gate.feed(base, width: 1280, height: 800)
+        grid[0] = 85
+        #expect(gate.feed(grid, width: 1280, height: 800) == nil)
+        #expect(gate.feed(base, width: 1280, height: 800) == nil)
+        #expect(gate.changedRects == [])
+        grid[0] = 75
+        #expect(gate.feed(grid, width: 1280, height: 800) == [0, 0, 5, 5])
+    }
+
     @Test func reportsGradualChangesAgainstTheLastChangedFrame() {
         var gate = FrameGate(threshold: 6)
         var grid = [UInt8](repeating: 80, count: FrameGate.cols * FrameGate.rows)
