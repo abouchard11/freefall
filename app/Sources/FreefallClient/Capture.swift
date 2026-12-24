@@ -83,13 +83,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Everything an encoded frame is made of. Two frames with equal inputs
     /// are the same picture.
     struct FrameInputs: Equatable {
-        var width: Int
-        var height: Int
-        var area: DisplayGeometry
-        /// Blacked out: password fields and password manager windows.
-        var hidden: [CGRect]
-        /// Private mode: the app's windows, the only part left visible.
-        var shown: [CGRect]?
+        let layout: FrameLayout
         /// Hash of every pixel, for heartbeats only. `FrameGate` compares a
         /// coarse grid, so its "unchanged" can miss a small change; the
         /// heartbeat is what delivers it. Nil: always encode.
@@ -683,9 +677,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             fields = f + hiddenWindows()
             shown = nil
         }
-        let inputs = FrameInputs(width: width, height: height, area: area, hidden: fields,
-                                 shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) },
-                                 pixels: changed?.isEmpty == true ? Self.digest(pb) : nil)
+        let layout = FrameLayout(width: width, height: height, area: area, hidden: fields,
+                                 shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) })
+        let inputs = FrameInputs(layout: layout, pixels: changed?.isEmpty == true ? Self.digest(pb) : nil)
         let jpeg: Data
         var windows: Int?
         if inputs.pixels != nil, let last = previous, last.inputs == inputs {
@@ -708,7 +702,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         if let id, !boundAlive(id) { return }
         guard !stopped else { return }
         if inputs.pixels != nil { lastEncoded = (inputs, jpeg, windows) }
-        send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
+        send(jpeg, layout: layout, changed: changed, windows: windows, captured: captured)
     }
 
     /// A hash of every pixel in `pb` (32-bit BGRA), or nil when it cannot be read.
@@ -786,13 +780,38 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return out
     }
 
-    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?, captured: Double? = nil) {
+    /// The grid sees unmasked pixels. Compare the geometry actually used
+    /// for each send, including on heartbeats. A vault can occur in both
+    /// window lists, so order and duplicate rectangles must not matter.
+    struct FrameLayout: Equatable {
+        let width: Int
+        let height: Int
+        let area: DisplayGeometry
+        let hidden: [CGRect]
+        let shown: [CGRect]?
+
+        func sameCoverage(as other: FrameLayout) -> Bool {
+            guard width == other.width, height == other.height, area == other.area else { return false }
+            func sameRects(_ a: [CGRect]?, _ b: [CGRect]?) -> Bool {
+                if a == b { return true }
+                guard let a, let b else { return false }
+                return a.allSatisfy(b.contains) && b.allSatisfy(a.contains)
+            }
+            return sameRects(hidden, other.hidden) && sameRects(shown, other.shown)
+        }
+    }
+    private var lastSentLayout: FrameLayout?
+
+    func send(_ jpeg: Data, layout: FrameLayout, changed: [Int]?, windows: Int?, captured: Double? = nil) {
         seq &+= 1
         let ts = clock.now()
         lastSent = ts
         framesSent += 1
-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
-                              cropped: area != fullDisplay, windows: windows, captured: captured))
+        let layoutChanged = lastSentLayout.map { !$0.sameCoverage(as: layout) } ?? false
+        lastSentLayout = layout
+        let box = layoutChanged ? [0, 0, layout.width, layout.height] : changed
+        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
+                              changedRect: box, cropped: layout.area != fullDisplay, windows: windows, captured: captured))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {
