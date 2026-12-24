@@ -1244,9 +1244,17 @@ public final class ClientSession {
         // own frame: a screen that changed since is not a reason to fail it
         // (public #938).
         let readsItsFrame: Bool = { if case .inspect = command { return true } else { return false } }()
-        if !readsItsFrame, let pt = command.point, history.isStale(seq: cmd.frame_seq, now: clock.now(), point: pt) {
-            finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
-            return
+        if !readsItsFrame, let pt = command.point {
+            let now = clock.now()
+            var stale = history.isStale(seq: cmd.frame_seq, now: now, point: pt)
+            // A drag picks up at command.point but releases at a second target.
+            if case .drag(_, _, let x, let y) = command {
+                stale = stale || history.isStale(seq: cmd.frame_seq, now: now, point: (x, y))
+            }
+            if stale {
+                finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
+                return
+            }
         }
         // Never block the serial input queue (and therefore Stop) on a wait.
         if case .wait(let ms) = command {
