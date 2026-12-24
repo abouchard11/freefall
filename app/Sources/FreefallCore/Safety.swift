@@ -207,6 +207,9 @@ public struct FrameHistory: Sendable {
         public var seq: UInt32
         public var ts: Double
         public var changedRect: [Int]?
+        /// The separate areas that changed, when the capturer knows them.
+        /// `changedRect` is only the box around them.
+        public var changedRects: [[Int]]?
     }
 
     public var staleMs: Double
@@ -218,16 +221,16 @@ public struct FrameHistory: Sendable {
         self.capacity = capacity
     }
 
-    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?) {
-        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect))
+    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?, changedRects: [[Int]]? = nil) {
+        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect, changedRects: changedRects))
         if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
     }
 
     public var latest: Entry? { entries.last }
 
     /// True when the command written against `seq` should be dropped. `point`
-    /// is the command's target in frame pixels; when given, only changes that
-    /// touch a small box around it count.
+    /// is the command's target in frame pixels. Inside a changed bounding
+    /// box, keep both its row and its column protected.
     public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48) -> Bool {
         guard let seq, let base = entries.first(where: { $0.seq == seq }) else { return false }
         guard (now - base.ts) * 1000 > staleMs else { return false }
@@ -238,8 +241,18 @@ public struct FrameHistory: Sendable {
             guard let r = e.changedRect else { return true }  // unknown region: assume it changed
             if r.isEmpty { continue }  // heartbeat: nothing changed since the previous frame
             guard r.count == 4 else { return true }
-            let hit = p.x + radius >= r[0] && p.x - radius <= r[0] + r[2] && p.y + radius >= r[1] && p.y - radius <= r[1] + r[3]
-            if hit { return true }
+            guard p.x + radius >= r[0], p.x - radius <= r[0] + r[2],
+                  p.y + radius >= r[1], p.y - radius <= r[1] + r[3] else { continue }
+
+            // A list can scroll under identical checkboxes. Keep the original
+            // refusal if any change touches the target's row OR column. Only
+            // separated changes clear of both bands (e.g. corners) can pass.
+            guard let rects = e.changedRects, rects.count >= 2 else { return true }
+            for c in rects {
+                guard c.count == 4, c[2] > 0, c[3] > 0 else { return true }
+                if p.x + radius >= c[0] && p.x - radius <= c[0] + c[2] { return true }
+                if p.y + radius >= c[1] && p.y - radius <= c[1] + c[3] { return true }
+            }
         }
         return false
     }
