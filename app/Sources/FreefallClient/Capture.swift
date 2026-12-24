@@ -194,6 +194,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// emitted afterwards.
     private let stopLock = NSLock()
     private var _stopped = false
+    // A system stop ends this stream, but the session still needs to see
+    // stopped == false to schedule a new capturer.
+    private var streamEnded = false
+    private var canSendFrames: Bool {
+        stopLock.lock(); defer { stopLock.unlock() }
+        return !_stopped && !streamEnded
+    }
+
     var stopped: Bool {
         stopLock.lock(); defer { stopLock.unlock() }
         return _stopped
@@ -547,6 +555,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// then the watchdog must not take the dead stream's silence for a quiet
     /// screen and send pictures of its old display.
     func streamStopped(_ error: Error) {
+        stopLock.lock()
+        streamEnded = true
+        stopLock.unlock()
         stopWatchdog()
         onError?("capture stopped: \(error.localizedDescription)")
         onStop?(error)
@@ -589,7 +600,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// frame: same geometry check, Private-mode binding and password mask.
     /// New pixels, never an old frame with a new time. Runs on the capture queue.
     func quietTick() {
-        guard !stopped, !snapshotPending, !regionPending else { return }
+        guard canSendFrames, !snapshotPending, !regionPending else { return }
         let asked = clock.now()
         guard asked - lastCallback >= options.heartbeat, asked - lastSent >= options.heartbeat else { return }
         snapshotPending = true
@@ -600,7 +611,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.snapshotPending = false
                 // A stream callback since speaks for the screen itself; a
                 // filter change since (display move) makes the picture stale.
-                guard let pb, !self.stopped, self.lastCallback < asked, self.filterGeneration == generation else { return }
+                guard let pb, self.canSendFrames, self.lastCallback < asked, self.filterGeneration == generation else { return }
                 // The pixels were taken after `asked`: that is the earliest they can date from.
                 self.process(pb, status: nil, displayTime: nil, captured: asked)
             }
@@ -611,7 +622,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [self] in
             snapshotFilter = filter
             lastCallback = clock.now()
-            if !stopped { startWatchdog() }
+            if canSendFrames { startWatchdog() }
         }
     }
 
