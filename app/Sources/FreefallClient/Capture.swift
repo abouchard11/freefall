@@ -608,7 +608,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let changed = gate.feed(grid, width: w, height: h)
         if changed != nil || clock.now() - lastSent >= options.heartbeat {
             // An empty rect marks a heartbeat: same picture, nothing to re-check.
-            emit(pb, width: w, height: h, changed: changed ?? [], rects: gate.changedRects, area: area, captured: captured)
+            let before = framesSent
+            emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: captured)
+            if changed != nil && framesSent == before { missedChange = true }
         }
     }
 
@@ -617,11 +619,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         emit(pb, width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb), changed: [], area: area, captured: captured)
     }
 
-    func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, rects: [[Int]]? = nil, area: DisplayGeometry,
-              captured: Double? = nil) {
+    func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) {
         guard !stopped else { return }
-        let resync = missedChange
-        if changed?.isEmpty != true { missedChange = true }
         let jpeg: Data?
         var windows: Int?
         if options.guardsFrames {
@@ -643,9 +642,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             jpeg = Self.jpeg(image, quality: options.jpegQuality, context: ci)
         }
         guard let jpeg, !stopped else { return }
-        missedChange = false
-        send(jpeg, width: width, height: height, changed: resync ? [0, 0, width, height] : changed,
-             rects: resync ? nil : rects, area: area, windows: windows, captured: captured)
+        send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
     }
 
     /// True while the bound process still runs under its pid. Once it exits
@@ -708,13 +705,18 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return out
     }
 
-    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, rects: [[Int]]? = nil, area: DisplayGeometry, windows: Int?,
-              captured: Double? = nil) {
+    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?, captured: Double? = nil) {
         seq &+= 1
         let ts = clock.now()
         lastSent = ts
         framesSent += 1
-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
+        // A nonempty change comes from the current gate.feed on this
+        // serial queue. An idle callback has no new grid, so never reuse
+        // its predecessor's regions for a heartbeat.
+        let box = missedChange ? [0, 0, width, height] : changed
+        let rects = !missedChange && changed?.isEmpty == false ? gate.changedRects : nil
+        missedChange = false
+        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: box,
                               changedRects: rects, cropped: area != fullDisplay, windows: windows, captured: captured))
     }
 

@@ -1,3 +1,4 @@
+import CoreVideo
 import FreefallCore
 import Testing
 @testable import FreefallClient
@@ -30,17 +31,40 @@ struct FrameGateDriftTests {
     @Test func aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() throws {
         var frames: [CapturedFrame] = []
         let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
-        c.secureFields = { _ in .hold(.noBounds) }
+        c.display = SecureFieldMaskTests.area
         let pb = try SecureFieldMaskTests.white()
-        let area = SecureFieldMaskTests.area
-        c.emit(pb, width: 160, height: 120, changed: [70, 50, 20, 20], area: area)
-        #expect(frames.isEmpty)
+        func process() { c.process(pb, status: nil, displayTime: nil, captured: nil) }
         c.secureFields = { _ in .mask([]) }
-        for _ in 0..<2 { c.emit(pb, width: 160, height: 120, changed: [], area: area) }
+        process()
+        func corners(_ value: UInt8) {
+            CVPixelBufferLockBaseAddress(pb, [])
+            defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+            let pixels = CVPixelBufferGetBaseAddress(pb)!
+            for y in 0..<8 {
+                let stride = CVPixelBufferGetBytesPerRow(pb)
+                memset(pixels + y * stride, Int32(value), 8 * 4)
+                memset(pixels + (112 + y) * stride + 152 * 4, Int32(value), 8 * 4)
+            }
+        }
+        corners(0)
+        process()
         try #require(frames.count == 2)
-        #expect(frames[0].changedRect == [0, 0, 160, 120])
-        #expect(frames[0].changedRects == nil)
-        #expect(frames[1].changedRect == [])
+        #expect(frames[1].changedRects?.count == 2)
+        #expect(frames[1].meta.changed_rect == [0, 0, 160, 120])
+        c.secureFields = { _ in .hold(.noBounds) }
+        corners(255)
+        process()
+        #expect(frames.count == 2)
+        c.secureFields = { _ in .mask([]) }
+        for _ in 0..<2 {
+            c.lastSent = -1
+            c.heartbeatIfDue(pb, area: c.display, captured: nil)
+        }
+        try #require(frames.count == 4)
+        #expect(frames[2].changedRect == [0, 0, 160, 120])
+        #expect(frames[2].changedRects == nil)
+        #expect(frames[3].changedRect == [])
+        #expect(frames[3].changedRects == nil)
     }
 
     @Test func reportsGradualChangesAgainstTheLastChangedFrame() {
