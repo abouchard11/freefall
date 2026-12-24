@@ -1,5 +1,6 @@
 import ApplicationServices
 import AVFoundation
+import Combine
 import CoreGraphics
 import Foundation
 import Security
@@ -997,6 +998,36 @@ import Testing
         #expect(BuddyState(label: "Waiting for you") == .waiting)
         #expect(BuddyState(label: "Paused") == .paused)
         #expect(BuddyState(label: "whatever") == .idle)
+    }
+
+    @MainActor @Test func overlayTimerSlowsWhenIdle() async throws {
+        // Use the real timer without showing any windows or tracking the user's pointer.
+        let c = OverlayController()
+        c.readPointer = { .zero }
+        c.model.followPointer = false
+        var ticks = 0
+        let observation = c.model.$pose.dropFirst().sink { _ in ticks += 1 }
+        defer {
+            observation.cancel()
+            c.hide()
+        }
+        c.startStepping()
+        let start = BuddyModel.now
+        try await Task.sleep(for: .seconds(1))
+        let rate = Double(ticks) / (BuddyModel.now - start)
+        // Allow a busy test host to skip ticks. A fixed 60 Hz timer fails.
+        #expect(ticks > 0 && rate < 22)
+    }
+
+    @MainActor @Test func returningToAStillPointerKeepsTheSpringFast() {
+        let c = OverlayController()
+        c.readPointer = { .zero }
+        // Move the tip away without moving the pointer observed by the controller.
+        c.model.advance(pointer: CGPoint(x: 8000, y: 8000), now: BuddyModel.now - 0.03)
+        let before = c.model.pose.tip
+        c.step()
+        #expect(c.model.pose.tip != before)
+        #expect(c.nextInterval() == 1.0 / 60)
     }
 
     @Test func overlayStepsFasterOnlyWhileSomethingAnimates() {

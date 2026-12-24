@@ -345,7 +345,12 @@ public final class BuddyModel: ObservableObject {
         // mic level: 40 ms attack, 180 ms release
         let tau = rawLevel > micLevel ? 0.04 : 0.18
         let lv = micLevel + (rawLevel - micLevel) * (1 - exp(-dt / tau))
-        if abs(lv - micLevel) > 0.002 { micLevel = lv }
+        if abs(lv - micLevel) > 0.002 {
+            micLevel = lv
+        } else if rawLevel == 0 && micLevel != 0 {
+            // Finish the release even when the last step is too small to publish.
+            micLevel = 0
+        }
 
         if let tr = tracePath, t >= tr.start, flight.map({ $0.finished(at: t) }) ?? true {
             flight = nil  // landed on the pen's start

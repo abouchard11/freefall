@@ -217,7 +217,7 @@ struct PillContent: View {
     }
 }
 
-/// Owns the overlay windows and steps the model at 60 Hz.
+/// Owns the overlay windows and adapts the step rate to activity.
 public final class OverlayController {
     public let model: BuddyModel
     /// The drawing layer: shapes, ink and the answer card (DrawOverlay.swift).
@@ -225,6 +225,7 @@ public final class OverlayController {
     var panels: [OverlayPanel] = []
     var timer: Timer?
     var observer: NSObjectProtocol?
+    var readPointer: () -> CGPoint = { Displays.pointer }
     var lastPointer: CGPoint = .zero
     var fastUntil: Double = 0
 
@@ -235,9 +236,7 @@ public final class OverlayController {
     public func show() {
         drawing.show()
         rebuild()
-        lastPointer = Displays.pointer
-        fastUntil = 0
-        schedule(after: 1.0 / 60)
+        startStepping()
         if observer == nil {
             observer = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -286,6 +285,12 @@ public final class OverlayController {
         }
     }
 
+    func startStepping() {
+        lastPointer = readPointer()
+        fastUntil = 0
+        schedule(after: 1.0 / 60)
+    }
+
     /// One-shot timer, re-armed after every step: the rate follows what the
     /// companion is doing, so an idle overlay is not redrawn 60 times a
     /// second. The idle breath is slow enough for 12 Hz, and a hidden
@@ -300,7 +305,7 @@ public final class OverlayController {
     private func tick() {
         guard timer != nil else { return }  // hidden since it was scheduled
         step()
-        schedule(after: nextInterval())
+        if timer != nil { schedule(after: nextInterval()) }
     }
 
     func nextInterval() -> Double {
@@ -322,12 +327,15 @@ public final class OverlayController {
     }
 
     func step() {
-        let pointer = Displays.pointer
+        let pointer = readPointer()
         let now = BuddyModel.now
         // The pointer moving wakes the 60 Hz spring for the follow animation.
         if hypot(pointer.x - lastPointer.x, pointer.y - lastPointer.y) > 0.5 { fastUntil = now + 0.4 }
         lastPointer = pointer
+        let tip = model.pose.tip
         model.advance(pointer: pointer)
+        // Returning from Guide or Working can move the tip while the pointer is still.
+        if hypot(model.pose.tip.x - tip.x, model.pose.tip.y - tip.y) > 0.5 { fastUntil = now + 0.4 }
         drawing.step(pointer: pointer, now: model.pose.time)
         // Clicks pass through except over a pill.
         let pill = model.pillRect?.insetBy(dx: -2, dy: -2)

@@ -1235,6 +1235,7 @@ final class AppState: ObservableObject {
         audioGeneration &+= 1
         audioWatch.stop()
         audioWatchLock.unlock()
+        overlay.model.setMicLevel(0)
     }
 
     private func noteAudio(_ gen: Int, at t: TimeInterval) {
@@ -1346,7 +1347,6 @@ final class AppState: ObservableObject {
         mic.stop()
         endAudioCapture()
         if notify { session?.stopLive() }
-        overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
     }
 
