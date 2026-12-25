@@ -1887,6 +1887,52 @@ import Testing
         #expect(poster.log.isEmpty)
     }
 
+    @Test func axTypePreservesInteriorCaretWhenOnlyValueWorks() {
+        let ex = Executor(mode: .background, poster: RecordingPoster())
+        ex.axTypeSettleTimeout = 0
+        let draft = "🦊 left right"
+        let text = "🍎 "
+        for offset in [0, "🦊 left ".utf16.count, draft.utf16.count] {
+            for silentInsert in [false, true] {
+                let range = NSRange(location: offset, length: 0)
+                let fixture = AXSelectionFixture(draft, range: range)
+                if silentInsert {
+                    fixture.onSet = { _, _ in } // AXSelectedText reports success without editing.
+                } else {
+                    fixture.settable = [kAXValueAttribute]
+                }
+                var field = fixture.field
+                field.setRange = { fixture.range = $0; return true }
+                let result = ex.axType(text, field: field, planned: [])
+                #expect(result?.ok == true && result?.via == "ax-value")
+                #expect(fixture.value == (draft as NSString).replacingCharacters(in: range, with: text))
+                if offset < draft.utf16.count {
+                    #expect(fixture.range == NSRange(location: offset + text.utf16.count, length: 0))
+                }
+            }
+        }
+    }
+
+    @Test func axTypeRefusesInvalidOrMovedCaretAndUnverifiedWrites() {
+        let ex = Executor(mode: .background, poster: RecordingPoster())
+        ex.axTypeSettleTimeout = 0
+        for offset in [1, NSNotFound, 2] {
+            let fixture = AXSelectionFixture("🦊!", range: NSRange(location: offset, length: 0))
+            fixture.onSet = { f, _ in
+                if offset == 2 { f.range = NSRange(location: 0, length: 0) }
+            }
+            let result = ex.axType("x", field: fixture.field, planned: [])
+            #expect(result?.ok == false)
+            #expect(fixture.sets.count == 1)
+            #expect(fixture.value == "🦊!")
+        }
+        let fixture = AXSelectionFixture("abc", range: NSRange(location: 1, length: 0))
+        fixture.settable = [kAXValueAttribute]
+        let result = ex.axType("x", field: fixture.field, planned: [])
+        #expect(fixture.value == "axbc")
+        #expect(result?.error == "type_unverified") // Cannot restore the caret. Never type twice.
+    }
+
     @Test func axTypeHandlesPartialSelectionEqualToTypedText() {
         let ex = Executor(mode: .background, poster: RecordingPoster())
         ex.axTypeSettleTimeout = 0.02
