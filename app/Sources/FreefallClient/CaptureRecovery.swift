@@ -6,6 +6,10 @@ enum CaptureInterruption: Error { case display, silent }
 
 struct CaptureRecovery {
     enum Phase { case ready, retiring, waitingForWake, failed }
+    // A lone wait posts no input. Its timer and the replacement frame can
+    // arrive in either order. Both must arrive before the brain gets the ack.
+    enum Wait { case timing, interrupted, elapsed }
+    var wait: Wait?
     var phase = Phase.ready
     var blocked: Bool { phase != .ready }
     var waitingSince: Double?
@@ -33,13 +37,46 @@ extension ClientSession {
     /// Discard work and element references anchored in the old coordinate space.
     func invalidateCapture() {
         recovery.invalidThrough = lastFrameSeq
-        halt(nack: .permission)
+        if recovery.wait != nil, queue.isEmpty, executor.held.isEmpty, simulation.held.isEmpty {
+            if recovery.wait == .timing { recovery.wait = .interrupted }
+        } else {
+            halt(nack: .permission)
+        }
         frames.removeAll()
         history = FrameHistory(staleMs: history.staleMs, capacity: history.capacity)
         latest = nil
         tables.removeAll()
         lastTable = nil
         pendingElements = nil
+    }
+
+    func waitElapsed(_ cmd: WireCommand) {
+        if recovery.wait == .interrupted {
+            recovery.wait = .elapsed
+            // The brain times out a command after 30 s. Even a 10 s wait
+            // leaves time for a bounded recovery without retrying the command.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                self?.expireWait(cmd.cmd_id)
+            }
+        } else {
+            finishWait(cmd)
+        }
+    }
+
+    func expireWait(_ id: String) {
+        guard recovery.wait == .elapsed, inFlight?.cmd_id == id else { return }
+        halt(nack: .permission)
+    }
+
+    func waitFrameSent(_ seq: UInt32) {
+        guard !recovery.rejects(seq), let cmd = inFlight else { return }
+        if recovery.wait == .elapsed { finishWait(cmd) }
+        else if recovery.wait == .interrupted { recovery.wait = .timing }
+    }
+
+    private func finishWait(_ cmd: WireCommand) {
+        recovery.wait = nil
+        finish(cmd, ExecOutcome(ok: true, via: "noop", postedAt: clock.now()))
     }
 
     /// Bound only the replacement's start. A healthy stream can withhold
@@ -57,6 +94,7 @@ extension ClientSession {
                 return
             }
             self.recovery.phase = .failed
+            if self.recovery.wait != nil { self.halt(nack: .permission) }
             self.recovery.waitingSince = nil
             let message = "Screen capture restart timed out. Reconnect to share again."
             self.events.error(ErrorEvent(code: "capture_start", message: message))
@@ -91,6 +129,7 @@ extension ClientSession {
         guard restartsCapture(source), recovery.phase == .retiring else { return }
         guard stopped else {
             recovery.phase = .failed
+            if recovery.wait != nil { halt(nack: .permission) }
             let message = "Screen capture stopped. Reconnect to share again."
             events.error(ErrorEvent(code: "capture_stopped", message: message))
             overlay?.model.showError(message)

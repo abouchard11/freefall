@@ -647,6 +647,7 @@ public final class ClientSession {
         let cause = error as NSError
         let message: String
         if !permitted {
+            if recovery.wait != nil { halt(nack: .permission) }
             message = "Check Screen Recording permission"
         } else if cause.domain == "Freefall", cause.code == 2 {
             message = source.options.targetApp == nil ? "Choose an app to share" : "Show the shared app's window"
@@ -926,6 +927,7 @@ public final class ClientSession {
         frames[f.seq] = f.mapping
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
+        waitFrameSent(f.seq)
         events.frame(f)
         refreshElements(seq: f.seq, mapping: f.mapping)
     }
@@ -1140,6 +1142,10 @@ public final class ClientSession {
                     return false
                 }
                 queue += fresh.map { var w = $0; if w.frame_seq == nil { w.frame_seq = c.frame_seq }; return w }
+                if !queue.isEmpty, recovery.wait == .interrupted || recovery.wait == .elapsed {
+                    halt(nack: .permission)
+                    return
+                }
                 pump()
             }
         case EventType.safetyStarted, EventType.safetyFinished:
@@ -1472,9 +1478,10 @@ public final class ClientSession {
         }
         // Never block the serial input queue (and therefore Stop) on a wait.
         if case .wait(let ms) = command {
+            recovery.wait = .timing
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in
                 guard let self, self.generation == ticket else { return }
-                self.finish(cmd, ExecOutcome(ok: true, via: "noop", postedAt: self.clock.now()))
+                self.waitElapsed(cmd)
             }
             return
         }
@@ -1585,6 +1592,7 @@ public final class ClientSession {
 
     /// Cancel pending work, release held input, tell the brain.
     func halt(nack scope: NackScope?) {
+        recovery.wait = nil
         let interruptPlan = scope == .userInput && config.interruptsOnInput && planning && !takeoverPending
         planning = false
         overlay?.model.cancelPreview()  // nothing previewed runs after a stop
