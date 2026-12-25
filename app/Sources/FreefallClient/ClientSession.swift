@@ -415,7 +415,8 @@ public final class ClientSession {
         captureGeneration = id
         let c = ScreenCapturer(options: configCapture(), clock: clock) { [weak self] f in
             DispatchQueue.main.async {
-                guard let self, self.captureGeneration == id, self.capturer?.canSendFrames == true else { return }
+                guard let self, self.captureGeneration == id, self.captureStartTimeout == nil,
+                      self.capturer?.canSendFrames == true else { return }
                 self.noteScreenFrame()
                 self.sendFrame(f)
             }
@@ -431,8 +432,11 @@ public final class ClientSession {
         return c
     }
 
+    var captureStartTimeout: DispatchWorkItem?
+    var startStream: @MainActor (ScreenCapturer) async throws -> Void = { try await $0.start() }
+
     func startCapture() {
-        guard !closed, !sharingStoppedByUser, !recovery.retiring else { return }
+        guard !closed, !sharingStoppedByUser, !recovery.blocked else { return }
         let c = newCapturer()
         c.onLog = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
         c.onHold = { [weak self, weak c] why, since in
@@ -443,25 +447,33 @@ public final class ClientSession {
         }
         c.onError = { [weak self, weak c] e in
             DispatchQueue.main.async {
-                guard let c, self?.capturer === c else { return }
-                self?.events.log(e)
-                if e.contains("target app exited") { self?.capturing = false }
+                guard let self, let c, self.capturer === c, !self.closed,
+                      !self.sharingStoppedByUser, !self.recovery.blocked else { return }
+                self.events.log(e)
+                if e.contains("target app exited") { self.capturing = false }
                 if e == ScreenCapturer.needsAccessibility {
-                    self?.overlay?.model.showError("Allow Accessibility to share the screen")
-                    self?.events.error(ErrorEvent(code: "accessibility", message: e))
+                    self.overlay?.model.showError("Allow Accessibility to share the screen")
+                    self.events.error(ErrorEvent(code: "accessibility", message: e))
                 }
             }
         }
         cancelCaptureRestart()  // this start replaces it (Private mode's own retry)
         capturer = c
         capturing = true
-        Task {
-            do { try await c.start() } catch {
-                await MainActor.run {
-                    self.captureStartFailed(c, error: error, permitted: ScreenCapturer.hasPermission)
-                }
+        let id = captureGeneration
+        let task = Task { @MainActor [weak self, startStream] in
+            guard !c.stopped else { return }
+            do {
+                try await startStream(c)
+                guard let self, self.captureGeneration == id else { return }
+                self.cancelCaptureStartTimeout()
+            } catch {
+                guard let self, self.captureGeneration == id, !c.stopped else { return }
+                self.cancelCaptureStartTimeout()
+                self.captureStartFailed(c, error: error, permitted: ScreenCapturer.hasPermission)
             }
         }
+        if captureRestarts > 0 { watchCaptureStart(c, task: task) }
         watchTargetApp()
         watchScreens()
     }
@@ -495,10 +507,12 @@ public final class ClientSession {
             userStoppedSharing(source)
             return
         }
-        guard restartsCapture(source), !recovery.retiring, captureRestart == nil else { return }
+        guard restartsCapture(source), !recovery.blocked, captureRestart == nil else { return }
+        cancelCaptureStartTimeout()
         recovery.requiredProcess = source.bound ?? recovery.requiredProcess
         recovery.previousDisplay = latest?.display.id ?? source.options.displayID
         captureGeneration = UUID()
+        lastScreenFrameAt = nil
         recovery.waitingSince = recovery.waitingSince ?? clock.now()
         invalidateCapture()
         if connection.isOpen { publishState(force: true) }
@@ -516,7 +530,7 @@ public final class ClientSession {
     private(set) var sharingStoppedByUser = false
 
     func userStoppedSharing(_ source: ScreenCapturer) {
-        guard capturer === source, !closed, !sharingStoppedByUser else { return }
+        guard capturer === source, !closed, !sharingStoppedByUser, recovery.phase != .failed else { return }
         sharingStoppedByUser = true
         cancelCaptureRestart()
         source.stop()
@@ -537,6 +551,7 @@ public final class ClientSession {
     }
 
     func cancelCaptureRestart() {
+        cancelCaptureStartTimeout()
         captureRestart?.cancel()
         captureRestart = nil
     }
@@ -546,7 +561,7 @@ public final class ClientSession {
     /// while a restart waits: that frame is the stopped stream's last one,
     /// and forgetting the stop would make a failed restart give up.
     func captureRecovered() {
-        guard captureRestart == nil, !recovery.retiring else { return }
+        guard captureRestart == nil, captureStartTimeout == nil, !recovery.blocked else { return }
         if recovery.waitingSince != nil {
             recovery.waitingSince = nil
             recovery.requiredProcess = nil
@@ -561,7 +576,7 @@ public final class ClientSession {
     /// the user is on then. Each try in a row waits longer, unless `delay`
     /// says otherwise; a newer schedule replaces a waiting one.
     func scheduleCaptureRestart(of source: ScreenCapturer, after delay: TimeInterval? = nil, why: String) {
-        guard !closed, !sharingStoppedByUser, !recovery.retiring else { return }
+        guard !closed, !sharingStoppedByUser, !recovery.blocked else { return }
         cancelCaptureRestart()
         let wait = delay ?? Self.captureRestartDelay(after: captureRestarts)
         captureRestarts += 1
@@ -612,6 +627,12 @@ public final class ClientSession {
     /// starts again after a second, not after its next wait.
     func screensWoke(why: String = "capture: the displays woke") {
         screensAsleep = false
+        if recovery.phase == .waitingForWake {
+            guard !closed, !sharingStoppedByUser, connection.isOpen else { return }
+            recovery.phase = .ready
+            startCapture()
+            return
+        }
         guard !sharingStoppedByUser, captureRestarts > 0, captureRestart != nil || !capturing, let c = capturer else { return }
         scheduleCaptureRestart(of: c, after: 1, why: why)
     }
@@ -621,7 +642,7 @@ public final class ClientSession {
     /// The socket can be healthy even when capture never produced a frame.
     /// Keep system error text and private app names out of the overlay.
     func captureStartFailed(_ source: ScreenCapturer, error: Error, permitted: Bool) {
-        guard capturer === source, !source.stopped, !recovery.retiring else { return }
+        guard capturer === source, !source.stopped, !recovery.blocked else { return }
         capturing = false
         let cause = error as NSError
         let message: String
@@ -664,7 +685,7 @@ public final class ClientSession {
         let ws = NSWorkspace.shared.notificationCenter
         let retry: (Notification) -> Void = { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                guard let self, self.connection.isOpen, !self.capturing, !self.sharingStoppedByUser, !self.recovery.retiring else { return }
+                guard let self, self.connection.isOpen, !self.capturing, !self.sharingStoppedByUser, !self.recovery.blocked else { return }
                 self.capturer?.stop()
                 self.events.log("capture: retrying target app")
                 self.startCapture()
@@ -892,7 +913,7 @@ public final class ClientSession {
     }
 
     func sendFrame(_ f: CapturedFrame) {
-        guard connection.isOpen, mayTalk, !recovery.retiring, captureRestart == nil else { return }
+        guard connection.isOpen, mayTalk, !recovery.blocked, captureRestart == nil, captureStartTimeout == nil else { return }
         if let latest, latest.display.id != f.display.id { invalidateCapture() }
         captureRecovered()
         lastFrameSeq = max(lastFrameSeq, f.seq)
@@ -1066,7 +1087,8 @@ public final class ClientSession {
             Self.reportedFrontmost(name: front?.bundleIdentifier, pid: front?.processIdentifier,
                                    hasTarget: config.isPrivate, targetPID: targetPID),
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil))
-        s.frames_held = framesHeld?.why.rawValue ?? (recovery.waitingSince == nil ? nil : "Screen capture interrupted")
+        let interruption = recovery.waitingSince == nil ? nil : "Screen capture interrupted"
+        s.frames_held = recovery.phase == .failed ? "Screen capture stopped" : (framesHeld?.why.rawValue ?? interruption)
         s.frames_held_since = framesHeld?.since ?? recovery.waitingSince
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s

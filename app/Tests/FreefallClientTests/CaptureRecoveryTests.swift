@@ -248,7 +248,7 @@ extension CaptureRecoveryTests {
         s.capturer = c
         var errors: [String] = []
         s.events.error = { errors.append($0.code) }
-        s.recovery.retirement = .waiting
+        s.recovery.phase = .retiring
         s.finishRetirement(of: c, reason: .silent, stopped: false)
         s.finishRetirement(of: c, reason: .silent, stopped: true)
         s.captureStopped(c)
@@ -261,10 +261,165 @@ extension CaptureRecoveryTests {
         defer { s.close() }
         let c = s.newCapturer()
         s.capturer = c
-        s.recovery.retirement = .waiting
+        s.recovery.phase = .retiring
         s.captureStopped(c, error: CaptureRestartTests.userStopped)
         s.finishRetirement(of: c, reason: .display, stopped: true)
         s.screensWoke()
         #expect(s.sharingStoppedByUser && c.stopped && s.captureRestart == nil)
+    }
+}
+
+extension CaptureRecoveryTests {
+    @MainActor @Test func unsequencedCommandsResumeOnlyAfterAFreshFrame() async throws {
+        var config = SessionConfig()
+        config.mode = .dryRun
+        config.inputTap = false
+        let s = ClientSession(config: config)
+        let local = URLSession(configuration: .ephemeral)
+        s.connection.urlSession(local, webSocketTask: local.webSocketTask(with: config.brainURL), didOpenWithProtocol: nil)
+        defer { s.close(); local.invalidateAndCancel() }
+        let old = s.newCapturer()
+        s.capturer = old
+        s.lastFrameSeq = 19
+        s.captureStopped(old)
+        s.cancelCaptureRestart()
+        s.capturer = s.newCapturer()
+        var results: [ExecOutcome] = []
+        s.events.commandDone = { _, out in results.append(out) }
+        s.queue = [WireCommand(cmdID: "waiting", line: "wait 10", frameSeq: nil, mode: "dry-run")]
+        s.pump()
+        #expect(results.first?.error == "stale_target")
+
+        s.sendFrame(CapturedFrame(jpeg: Data([1]), seq: 20, ts: 1, width: 160, height: 120,
+                                  display: SecureFieldMaskTests.area, changedRect: nil))
+        s.queue = [
+            WireCommand(cmdID: "ready", line: "wait 10", frameSeq: nil, mode: "dry-run"),
+            WireCommand(cmdID: "old", line: "click 100 80", frameSeq: 19, mode: "dry-run"),
+        ]
+        s.pump()
+        await FlightDispatchTests().waitUntil { results.count == 3 }
+        try #require(results.count == 3)
+        #expect(results[1].ok && results[1].via == "noop")
+        #expect(results[2].error == "stale_target" && s.executor.postedCount == 0)
+    }
+
+    /// Suspend start even if its Task is cancelled, like a late system callback.
+    @MainActor private func hangRestart(_ s: ClientSession) async throws -> CheckedContinuation<Void, Never> {
+        let old = s.newCapturer()
+        old.bound = s.recovery.requiredProcess
+        s.capturer = old
+        s.lastFrameSeq = 19
+        s.captureStopped(old)
+        var pending: CheckedContinuation<Void, Never>?
+        s.startStream = { _ in await withCheckedContinuation { pending = $0 } }
+        s.startCapture()
+        await FlightDispatchTests().waitUntil { pending != nil }
+        return try #require(pending)
+    }
+
+    @MainActor @Test func aHungRestartReportsOnceAndCannotReopenSharing() async throws {
+        let s = ClientSession(config: SessionConfig())
+        defer { s.close() }
+        var errors: [ErrorEvent] = []
+        s.events.error = { errors.append($0) }
+        let release = try await hangRestart(s)
+        let attempt = try #require(s.capturer)
+        #expect(s.recovery.rejects(nil) && s.recovery.rejects(20) && errors.isEmpty)
+        let frame = CapturedFrame(jpeg: Data([1]), seq: 20, ts: 1, width: 160, height: 120,
+                                  display: SecureFieldMaskTests.area, changedRect: nil)
+        attempt.onFrame(frame)
+        await withCheckedContinuation { wait in DispatchQueue.main.async { wait.resume() } }
+        #expect(s.lastScreenFrameAt == nil && s.recovery.rejects(nil))
+        // Fire the actual deadline on the main queue without sleeping.
+        s.captureStartTimeout?.perform()
+        #expect(errors == [ErrorEvent(code: "capture_start", message: "Screen capture restart timed out. Reconnect to share again.")])
+        #expect(attempt.stopped && !s.capturing && s.recovery.waitingSince == nil)
+
+        release.resume()
+        attempt.onFrame(frame)
+        s.captureStartFailed(attempt, error: CaptureRestartTests.gone, permitted: true)
+        s.captureStopped(attempt, error: CaptureRestartTests.userStopped)
+        s.screensWoke()
+        s.startCapture()
+        await withCheckedContinuation { wait in DispatchQueue.main.async { wait.resume() } }
+        #expect(s.lastScreenFrameAt == nil && s.lastFrameSeq == 19)
+        #expect(errors.count == 1 && s.captureRestart == nil && s.captureStartTimeout == nil)
+        #expect(s.capturer === attempt && s.recovery.rejects(nil) && s.recovery.rejects(20))
+    }
+
+    @MainActor @Test func currentTargetExitAfterStopStillAllowsPrivateRetry() async throws {
+        var config = SessionConfig()
+        config.captureMode = .app
+        config.targetApp = "Fixture"
+        let s = ClientSession(config: config)
+        defer { s.close() }
+        s.startStream = { _ in }
+        s.startCapture()
+        let current = try #require(s.capturer)
+        #expect(s.capturing && s.captureStartTimeout == nil)
+        // boundAlive stops the source before reporting the exit.
+        current.stop()
+        current.onError?("capture stopped: the target app exited")
+        await withCheckedContinuation { wait in DispatchQueue.main.async { wait.resume() } }
+        #expect(!s.capturing)
+    }
+
+    @MainActor @Test func aPrivacyHoldOutlivesACompletedStart() async throws {
+        let s = ClientSession(config: SessionConfig())
+        defer { s.close() }
+        var errors: [String] = []
+        s.events.error = { errors.append($0.code) }
+        let release = try await hangRestart(s)
+        let timeout = try #require(s.captureStartTimeout)
+        s.heldFrames(.focusedUnknown, since: s.clock.now())
+        release.resume()
+        await FlightDispatchTests().waitUntil { s.captureStartTimeout == nil }
+        #expect(timeout.isCancelled)
+        timeout.perform()
+        #expect(s.capturing && errors.isEmpty && s.recovery.rejects(nil) && s.recovery.rejects(20))
+    }
+
+    @MainActor @Test(arguments: [true, false])
+    func closingOrStoppingSharingCancelsTheDeadline(close: Bool) async throws {
+        let s = ClientSession(config: SessionConfig())
+        defer { if !close { s.close() } }
+        var errors: [String] = []
+        s.events.error = { errors.append($0.code) }
+        let release = try await hangRestart(s)
+        let timeout = try #require(s.captureStartTimeout)
+        let attempt = try #require(s.capturer)
+        if close { s.close() } else { s.captureStopped(attempt, error: CaptureRestartTests.userStopped) }
+        release.resume()
+        timeout.perform()
+        s.screensWoke()
+        #expect(timeout.isCancelled && attempt.stopped && s.captureRestart == nil)
+        #expect(errors == (close ? [] : ["capture_stopped"]))
+    }
+
+    @MainActor @Test func aRestartTimingOutAsleepRetriesOnlyOnWakeWithTheSamePrivateTarget() async throws {
+        var config = SessionConfig()
+        config.captureMode = .app
+        config.targetApp = "Fixture"
+        let s = ClientSession(config: config)
+        let local = URLSession(configuration: .ephemeral)
+        s.connection.urlSession(local, webSocketTask: local.webSocketTask(with: config.brainURL), didOpenWithProtocol: nil)
+        defer { s.close(); local.invalidateAndCancel() }
+        let id = ProcessIdentity(pid: 88, startSec: 100, startUsec: 2)
+        s.recovery.requiredProcess = id
+        var errors: [String] = []
+        s.events.error = { errors.append($0.code) }
+        let release = try await hangRestart(s)
+        let attempt = try #require(s.capturer)
+        s.screensAsleep = true
+        s.captureStartTimeout?.perform()
+        #expect(attempt.stopped && !s.capturing && s.captureRestart == nil && errors.isEmpty)
+        s.startStream = { _ in }
+        s.screensWoke()
+        let awake = try #require(s.capturer)
+        #expect(awake !== attempt && awake.options.guardsFrames && awake.acceptsProcess(id))
+        #expect(!awake.acceptsProcess(ProcessIdentity(pid: id.pid, startSec: 101, startUsec: 2)))
+        release.resume()
+        await FlightDispatchTests().waitUntil { s.captureStartTimeout == nil }
+        #expect(s.capturing && errors.isEmpty && s.recovery.rejects(nil))
     }
 }
