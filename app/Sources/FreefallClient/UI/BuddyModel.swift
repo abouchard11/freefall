@@ -6,7 +6,7 @@ import SwiftUI
 
 /// State of the companion and everything around it (label pill, bubble,
 /// confirmation pill, ink). Positions are Quartz global points. Advanced at
-/// 60 Hz by `OverlayController`; views read `pose` and the published fields.
+/// up to 60 Hz by `OverlayController`; views read `pose` and the published fields.
 public final class BuddyModel: ObservableObject {
     public struct Pose: Equatable {
         public var tip: CGPoint = .zero
@@ -106,6 +106,21 @@ public final class BuddyModel: ObservableObject {
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
+
+    /// True while something besides the idle breath is animating: flying,
+    /// the mic, a countdown, a bubble, ink, an error shake or a landing
+    /// callback. The overlay steps at 60 Hz then and breathes at 12 Hz
+    /// otherwise (see `OverlayController.stepInterval`).
+    public var wantsFastSteps: Bool {
+        if flight != nil || tracePath != nil || !landing.isEmpty || errorStart != nil { return true }
+        if rawLevel > 0 || ripple != nil { return true }
+        // Wake just before a Guide hold ends so the first spring step back
+        // to a still pointer doesn't span an entire 12 Hz idle tick.
+        if let end = holdUntil, visible, followPointer, end - pose.time <= 0.1 { return true }
+        let current = state
+        if current != .idle && current != .listening && current != .paused { return true }
+        return micLevel > Self.quietLevel || bubble != nil || confirm != nil || burstStart != nil || !ink.isEmpty
+    }
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
 
@@ -116,7 +131,8 @@ public final class BuddyModel: ObservableObject {
     var lastStateChange: Double = 0
     var errorStart: Double?
     var stateReset: Double?
-    var rawLevel: Double = 0
+    private static let quietLevel = 0.001
+    private var rawLevel: Double = 0
 
     public init() {
         let p = Displays.pointer
@@ -220,7 +236,16 @@ public final class BuddyModel: ObservableObject {
         confirm = c
     }
 
-    public func setMicLevel(_ level: Double) { rawLevel = min(1, max(0, level)) }
+    // Flights and raw mic input start before the next published pose.
+    let animationStarted = PassthroughSubject<Void, Never>()
+
+    public func setMicLevel(_ level: Double) {
+        // Use the same silence threshold for waking and finishing the
+        // release. Tiny nonzero samples must not keep the meter running.
+        let wasQuiet = rawLevel == 0
+        rawLevel = level > Self.quietLevel ? min(1, level) : 0
+        if wasQuiet && rawLevel > 0 { animationStarted.send() }
+    }
 
     public func draw(_ i: Ink) {
         ink.append(i)
@@ -284,6 +309,7 @@ public final class BuddyModel: ObservableObject {
 
     /// Fly the tip to a global point; `then` runs 50 ms after landing (the click).
     public func fly(to target: CGPoint, then: (() -> Void)? = nil) {
+        animationStarted.send()
         let t = Self.now
         holdUntil = nil
         previewing = false
@@ -333,7 +359,12 @@ public final class BuddyModel: ObservableObject {
         // mic level: 40 ms attack, 180 ms release
         let tau = rawLevel > micLevel ? 0.04 : 0.18
         let lv = micLevel + (rawLevel - micLevel) * (1 - exp(-dt / tau))
-        if abs(lv - micLevel) > 0.002 { micLevel = lv }
+        if abs(lv - micLevel) > 0.002 {
+            micLevel = lv
+        } else if rawLevel == 0 && micLevel != 0 {
+            // Finish the release even when the last step is too small to publish.
+            micLevel = 0
+        }
 
         if let tr = tracePath, t >= tr.start, flight.map({ $0.finished(at: t) }) ?? true {
             flight = nil  // landed on the pen's start
