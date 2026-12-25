@@ -23,7 +23,7 @@ from weakref import ReferenceType, ref
 from ..capture.ring import FrameRing
 from ..commands import POINTER, Command, parse_line
 from ..elements import ElementStore, ElementTable
-from ..ocr import VisionText, same_screen
+from ..ocr import VisionText, match_label, same_screen
 from ..providers.base import Message
 from ..types import Frame
 
@@ -330,12 +330,17 @@ class Resolver:
             if match_ax(target, list(previous.elements.values())):
                 return
 
-    async def _wait_for_retry(self, target: str, previous: ElementTable | None, delay: float, seq: int) -> None:
+    async def _wait_for_retry(
+        self, target: str, previous: ElementTable | None, delay: float, seq: int, reading: asyncio.Task | None
+    ) -> None:
         """Wait up to `delay` for a reason to query AX again: a pushed table
         that matches (never act on its coordinates) or a changed screen frame
         after `seq` (public #71: the control usually appears with the frame,
         so the retry runs then instead of at the end of a fixed delay)."""
-        waits = []
+        waits: list[Awaitable[Any]] = []
+        if reading is not None:
+            # Wake even on a cache hit so AX gets one fresh query before using the label.
+            waits.append(asyncio.shield(reading))
         if self.elements is not None:
             waits.append(self._matching_table(target, previous))
         if self.ring is not None:
@@ -358,6 +363,8 @@ class Resolver:
         t0 = time.perf_counter()
         deadline = t0 + wait_s
         cands: list[dict] | None = None
+        reading = None
+        initial_frame = None
         while self.ax_query is not None:
             # A table can arrive while the client is answering ax.query.
             previous = self.elements.latest if self.elements is not None else None
@@ -373,7 +380,21 @@ class Resolver:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
-            await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
+            # Overlap one local read with AX retries. Only a usable label can shorten
+            # the retry window. The choice tier and final frame checks still apply.
+            if use_text and self.text is not None and initial_frame is None:
+                initial_frame = self.frame()
+                if initial_frame is not None:
+                    reading = self.text.start(initial_frame)
+            elif reading is not None and reading.done():
+                if (
+                    not reading.cancelled()
+                    and same_screen(initial_frame, self.frame())
+                    and match_label(target, reading.result())
+                ):
+                    break
+                reading = None
+            await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq, reading)
         if cands and self.chooser is not None:
             c = await self._choose(target, cands)
             if c is not None:

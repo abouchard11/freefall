@@ -89,13 +89,20 @@ class VisionText:
         self._frame: Frame | None = None
         self._reading: asyncio.Task[list[Label]] | None = None
 
-    async def find(self, target: str, frame: Frame) -> Label | None:
+    def start(self, frame: Frame) -> asyncio.Task[list[Label]] | None:
+        """Start or reuse one shared reading. Callers must shield it from cancellation."""
         reading = self._reading
         if reading is None or not same_screen(self._frame, frame):
             if reading is not None and not reading.done():
                 return None
             reading = self._reading = asyncio.create_task(asyncio.to_thread(read_labels, frame))
             self._frame = frame
+        return reading
+
+    async def find(self, target: str, frame: Frame) -> Label | None:
+        reading = self.start(frame)
+        if reading is None:
+            return None
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 return match_label(target, await asyncio.shield(reading))

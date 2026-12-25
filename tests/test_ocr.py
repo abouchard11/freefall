@@ -42,6 +42,83 @@ def test_vision_reads_repeated_screen_only_once(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("winner", ["ocr", "ax", "ax+choice"])
+def test_unique_text_wakes_retry_and_gives_ax_first_refusal(monkeypatch, winner):
+    read = Mock(return_value=[EXPORT])
+    monkeypatch.setattr("freefall.ocr.read_labels", read)
+    monkeypatch.setattr("freefall.live.resolve.AX_POLL_S", 30)
+
+    async def run():
+        image = Frame(b"pixels", 100, 100, 0)
+        button = dict(title="Export" if winner == "ax" else "Share", role="AXButton", x=1, y=2, w=8, h=8)
+        ax = AsyncMock(side_effect=[[], [button]])
+        resolver = Resolver(ax, None, lambda: image, text=VisionText(), chooser=Mock())
+        resolver._choose = AsyncMock(return_value=button if winner == "ax+choice" else None)
+        found = await asyncio.wait_for(resolver.find("Export", wait_s=30), timeout=1)
+        assert found is not None and found.via == winner
+        assert ax.await_count == 2
+        read.assert_called_once_with(image)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["duplicate", "stale", "disabled", "miss"])
+def test_unusable_text_keeps_retrying_ax(monkeypatch, case):
+    labels = {"duplicate": [EXPORT, EXPORT], "miss": []}.get(case, [EXPORT])
+    read = Mock(return_value=labels)
+    monkeypatch.setattr("freefall.ocr.read_labels", read)
+    monkeypatch.setattr("freefall.live.resolve.AX_POLL_S", 0.01)
+
+    async def run():
+        image = Frame(b"pixels", 100, 100, 0)
+        count = 0
+
+        async def ax():
+            nonlocal count, image
+            count += 1
+            if count == 2 and case == "stale":
+                image = replace(image, meta={"hold_generation": 2})
+            if count == 3:
+                return [dict(title="Export", role="AXButton", x=1, y=2, w=8, h=8)]
+            return []
+
+        resolver = Resolver(ax, None, lambda: image, text=VisionText())
+        found = await resolver.find("Export", use_text=case != "disabled")
+        assert found is not None and found.via == "ax"
+        assert read.call_count == (0 if case == "disabled" else 1)
+
+    asyncio.run(run())
+
+
+def test_cancelling_retry_does_not_cancel_shared_vision_read(monkeypatch):
+    from threading import Event
+
+    started, release = Event(), Event()
+
+    def read(frame):
+        started.set()
+        release.wait(3)
+        return [EXPORT]
+
+    monkeypatch.setattr("freefall.ocr.read_labels", read)
+
+    async def run():
+        image = Frame(b"pixels", 100, 100, 0)
+        text = VisionText()
+        resolver = Resolver(AsyncMock(return_value=[]), None, lambda: image, text=text)
+        lookup = asyncio.create_task(resolver.find("Export", wait_s=30))
+        try:
+            assert await asyncio.to_thread(started.wait, 1)
+        finally:
+            lookup.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await lookup
+            release.set()
+        assert await text.find("Export", image) == EXPORT
+
+    asyncio.run(run())
+
+
 def test_vision_timeout_preserves_fallback(monkeypatch):
     monkeypatch.setattr("freefall.ocr.READ_TIMEOUT", 0)
 
