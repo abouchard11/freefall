@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Transparent panel covering one screen at screen-saver level. Click-through
@@ -232,7 +233,7 @@ struct PillContent: View {
     }
 }
 
-/// Owns the overlay windows and steps the model at 60 Hz.
+/// Owns the overlay windows and adapts the step rate to activity.
 public final class OverlayController {
     public let model: BuddyModel
     /// The drawing layer: shapes, ink and the answer card (DrawOverlay.swift).
@@ -240,6 +241,12 @@ public final class OverlayController {
     var panels: [OverlayPanel] = []
     var timer: Timer?
     var observer: NSObjectProtocol?
+    var readPointer: () -> CGPoint = { Displays.pointer }
+    var lastPointer: CGPoint = .zero
+    var fastUntil: Double = 0
+    private static let activeInterval = 1.0 / 60
+    private var idleWake: AnyCancellable?
+    private var stepping = false
 
     public init(model: BuddyModel = BuddyModel()) {
         self.model = model
@@ -248,10 +255,7 @@ public final class OverlayController {
     public func show() {
         drawing.show()
         rebuild()
-        timer?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        startStepping()
         if observer == nil {
             observer = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -263,6 +267,7 @@ public final class OverlayController {
     }
 
     public func hide() {
+        idleWake = nil
         timer?.invalidate()
         timer = nil
         panels.forEach { $0.orderOut(nil) }
@@ -307,10 +312,67 @@ public final class OverlayController {
         }
     }
 
+    func startStepping() {
+        lastPointer = readPointer()
+        fastUntil = 0
+        schedule(every: Self.activeInterval)
+    }
+
+    // Keep a repeating timer at each rate. Re-arming a one-shot after
+    // drawing would add the cost of the step to every frame interval.
+    private func schedule(every interval: Double) {
+        timer?.invalidate()
+        idleWake = nil
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.stepping = true
+            self.step()
+            self.stepping = false
+            guard self.timer === timer else { return }
+            let next = self.nextInterval()
+            if next != interval { self.schedule(every: next) }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+
+        // An active timer is already running at full speed. Only listen
+        // while idle, so each animated pose avoids a redundant wake-up.
+        guard interval != Self.activeInterval else { return }
+        idleWake = model.objectWillChange.merge(with: model.animationStarted, drawing.store.$board.dropFirst().map { _ in () })
+            .sink { [weak self] _ in
+                guard let self, !self.stepping, self.timer != nil else { return }
+                self.schedule(every: Self.activeInterval)
+            }
+    }
+
+    /// Drawings, clicks and confirmations continue when hidden. Pointer
+    /// motion needs the fast rate only while the buddy is visible.
+    func nextInterval() -> Double {
+        if model.wantsFastSteps { return Self.activeInterval }
+        let visible = model.visible
+        let fast = (visible && BuddyModel.now < fastUntil) || !drawing.store.items.isEmpty
+        return Self.stepInterval(visible: visible, fast: fast)
+    }
+
+    /// 60 Hz while something animates, hidden buddy or not; otherwise the
+    /// idle breath at 12 Hz, or 4 Hz when the buddy is hidden.
+    static func stepInterval(visible: Bool, fast: Bool) -> Double {
+        if fast { return activeInterval }
+        return visible ? 1.0 / 12 : 0.25
+    }
+
     func step() {
-        let pointer = Displays.pointer
-        model.advance(pointer: pointer)
-        drawing.step(pointer: pointer, now: model.pose.time)
+        let pointer = readPointer()
+        let now = BuddyModel.now
+        // The pointer moving wakes the 60 Hz spring for the follow animation.
+        if hypot(pointer.x - lastPointer.x, pointer.y - lastPointer.y) > 0.5 { fastUntil = now + 0.4 }
+        lastPointer = pointer
+        let tip = model.pose.tip
+        model.advance(pointer: pointer, now: now)
+        let pose = model.pose
+        // Returning from Guide or Working can move the tip while the pointer is still.
+        if hypot(pose.tip.x - tip.x, pose.tip.y - tip.y) > 0.5 { fastUntil = now + 0.4 }
+        drawing.step(pointer: pointer, now: pose.time)
         // Clicks pass through except over a pill.
         let yields = model.confirm == nil && OwnWindows.pillYields
         let pill = yields ? nil : model.pillRect?.insetBy(dx: -2, dy: -2)
