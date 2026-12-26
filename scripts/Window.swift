@@ -7,7 +7,7 @@ let isClick = id == "2890"
 let env = ProcessInfo.processInfo.environment
 let mainSha = env["MAIN_SHA"]!, sha = env["PR_SHA"]!
 let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
-let test = isClick ? "farApartChangesDoNotMakeTheSpaceBetweenThemStale" : "aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat"
+let test = isClick ? "aSmallBlinkNearTheTargetDoesNotMakeItStale" : "aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat"
 func color(_ n:Int) -> NSColor { NSColor(srgbRed:CGFloat(n >> 16)/255,green:CGFloat(n >> 8 & 255)/255,blue:CGFloat(n & 255)/255,alpha:1) }
 let bg=color(0x101923), pane=color(0x192837), dim=color(0xacc2d2), ink=color(0xf5f8fc), teal=color(0x6aefd1), amber=color(0xffaf86)
 func paintPanel(_ x:Int,_ y:Int,_ w:Int,_ h:Int,_ col:NSColor,_ rad:Int=8) {
@@ -33,7 +33,7 @@ class View:NSView {
         label("FREEFALL   /   #"+id+"   /   MAC CLIENT",30,22,14,teal,true,true)
         label("macOS 26.7.4   ·   Apple M4   ·   Swift 6.3.3",554,22,14,dim,true)
         label(isClick ? "The button never moved. Why was the click refused?" : "One corner was masked. Is the whole screen stale?",28,52,31,ink,false,true)
-        label(isClick ? "After the screenshot, a badge in one corner and a clock in another changed. Same click, five situations." : "A synthetic password window appears on a white frame. Then the captured frame shrinks.",30,101,17,dim)
+        label(isClick ? "Something else changed after the screenshot. The same clicks on both builds, seven situations." : "A synthetic password window appears on a white frame. Then the captured frame shrinks.",30,101,17,dim)
         for i in 0...1 {
             let x = 30+458*i
             let data=records[i]
@@ -45,16 +45,18 @@ class View:NSView {
                 label(active==i ? "Running FreefallClient…" : "Waiting for run",x+19,255,19,dim)
             } else {
                 if isClick {
-                    let rows = [("corners", "Only far corners changed", "planned"), ("same_row", "Same row changed", "stale_target"),
+                    let rows = [("corners", "Only far corners changed", "planned"),
+                                ("blink", "Gmail: 5x7 light near Compose", "planned"),
+                                ("blink_and_clock", "The same light, plus a far clock", "planned"), ("same_row", "Same row changed", "stale_target"),
                                 ("same_column", "Same column changed", "stale_target"), ("target", "Button itself changed", "stale_target"),
                                 ("fresh", "Fresh screenshot", "planned")]
                     for (n, row) in rows.enumerated() {
-                        let y = 192 + 26 * n
+                        let y = 186 + 20 * n
                         let status = data[row.0]!
-                        label(row.1, x+19, y, 16, dim)
-                        label(status, x+285, y, 17, status == row.2 ? teal : amber, true, true)
+                        label(row.1, x+19, y, 14, dim)
+                        label(status, x+295, y, 15, status == row.2 ? teal : amber, true, true)
                     }
-                    label("OS events posted   "+data["posted"]!, x+19, 325, 13, dim, true)
+                    label("OS events posted   "+data["posted"]!, x+19, 329, 12, dim, true)
                 } else {
                     for j in 0...1 {
                         let p = root.appendingPathComponent("evidence/"+folder[i]+"/frame-\(j).jpg")
@@ -145,7 +147,7 @@ Task { @MainActor in
         let (code,result)=await run("/usr/bin/swift",["test","--skip-build","--filter",test],"runs/"+v+"/app","live-"+v+"-"+id+".log")
         guard let line=result.components(separatedBy:"\n").first(where:{$0.contains("Test run with 1 test in 1 suite")}), (code==0 && line.contains("passed")) || (code==1 && line.contains("failed")) else { print("Unexpected result",result.suffix(300));exit(5) }
         view.results[i]=String(line.drop(while:{$0 != "T"}).components(separatedBy:" after ").first!)
-        view.phase=i==0 ? (isClick ? "Main refuses a good click: it draws one box around both corners." : "Main blocks the distant click, and lets the off-edge one through.") : (isClick ? "The good click goes through. Every risky one is still refused." : "Only the masked area goes stale. The off-edge click is refused.")
+        view.phase=i==0 ? (isClick ? "Main refuses good clicks: anything close by, or in the box around it all, counts." : "Main blocks the distant click, and lets the off-edge one through.") : (isClick ? "The good clicks go through. Every risky one is still refused." : "Only the masked area goes stale. The off-edge click is refused.")
         await pause(i==0 ? 3.8:5.6)
     }
     try await stream.stopCapture()

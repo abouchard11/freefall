@@ -11,7 +11,8 @@ import CoreVideo
     }
 
     /// One click at (640, 400) through the real client in dry run. Frame 2 changed `rects`.
-    @MainActor static func click(_ name: String, _ rects: [[Int]], frame: UInt32 = 1) async -> Int {
+    /// The Gmail cases use the frame pixels from the report in #3212.
+    @MainActor static func click(_ name: String, _ rects: [[Int]], frame: UInt32 = 1, at: String = "640 400") async -> Int {
         var config = SessionConfig()
         config.mode = .dryRun
         config.captureEnabled = false
@@ -28,7 +29,7 @@ import CoreVideo
         s.history.record(seq: 2, ts: now - 1, changedRect: [x0, y0, x1 - x0, y1 - y0], changedRects: rects)
         var results = [ExecOutcome]()
         s.events.commandDone = { _, out in results.append(out) }
-        s.queue = [WireCommand(cmdID: name, line: "click 640 400", frameSeq: frame, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: name, line: "click \(at)", frameSeq: frame, mode: "dry-run")]
         s.pump()
         for _ in 0..<600 where results.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
         precondition(results.count == 1)
@@ -39,6 +40,8 @@ import CoreVideo
     @MainActor static func clicks() async {
         let corner = [1240, 760, 20, 20]
         var posted = await click("corners", [[10, 10, 20, 20], corner])
+        posted += await click("blink", [[105, 73, 5, 7]], at: "126 95")
+        posted += await click("blink_and_clock", [[105, 73, 5, 7], [1180, 700, 40, 12]], at: "126 95")
         posted += await click("same_row", [[10, 390, 20, 20], corner])
         posted += await click("same_column", [[630, 10, 20, 20], corner])
         posted += await click("target", [[630, 390, 20, 20], corner])
