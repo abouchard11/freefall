@@ -5,7 +5,7 @@
 set -euo pipefail
 repo=${1:?clone}; provider=${2:?provider}; here=$(cd "$(dirname "$0")" && pwd); R=/tmp/ffspeed; mkdir -p $R/out
 git -C "$repo" fetch --no-tags https://github.com/walidboulanouar/freefall.git main refs/pull/2890/head
-for v in main:855d3eeb535fd69f07bb223c2dac695e5e71addf fix:10f4ab5e742a317bd8c1365f3fbc33f629bb5953 new:4f89848c5c0079325419a7864b4106cb2927d443; do
+for v in main:855d3eeb535fd69f07bb223c2dac695e5e71addf fix:10f4ab5e742a317bd8c1365f3fbc33f629bb5953 new:212a803c295f2f248181ccecf32b2d1c91e14c95; do
   d=$R/${v%:*}; mkdir $d; git -C "$repo" archive "${v#*:}" | tar -xf - -C $d
   (cd $d && patch -p1 < "$here/test-only-display.patch" && cd app && swift build -c release --product freefall-client)
 done

@@ -40,12 +40,12 @@ import CoreVideo
     @MainActor static func clicks() async {
         let corner = [1240, 760, 20, 20]
         var posted = await click("corners", [[10, 10, 20, 20], corner])
-        posted += await click("blink", [[105, 73, 5, 7]], at: "126 95")
-        posted += await click("blink_and_clock", [[105, 73, 5, 7], [1180, 700, 40, 12]], at: "126 95")
+        posted += await click("gmail", [[1230, 40, 30, 30], [200, 430, 20, 12]], at: "1170 410")
+        posted += await click("light", [[105, 73, 5, 7], [1180, 700, 40, 12]], at: "126 95")
         posted += await click("same_row", [[10, 390, 20, 20], corner])
         posted += await click("same_column", [[630, 10, 20, 20], corner])
         posted += await click("target", [[630, 390, 20, 20], corner])
-        posted += await click("beside", [[655, 415, 10, 10]])
+        posted += await click("beside", [[680, 440, 5, 5]])
         posted += await click("fresh", [[10, 10, 20, 20], corner], frame: 2)
         precondition(posted == 0)
         print("posted", posted)

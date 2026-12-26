@@ -11,7 +11,20 @@ GPT-6.1 Terra planned the clicks. A trial ends on the click or when Freefall giv
 | Two far corners changing | not run here | not run here | 5 of 5 |
 | A window scrolling in the tile's row, plus a clock | not run here | not run here | 0 of 3 |
 
-In the one miss with the light, the model aimed level with it, so the click was in a changed row. `07d9a23` differs from `52aa617` only in comments and tests.
+In the one miss with the light, the model aimed level with it, so the click was in a changed row.
+
+**The light results don't apply to the current #2890.** After the review, `212a803` refuses any change within 48 px of the target, the light included, as main does. The corner results still apply: `212a803` refuses nothing in them that `10f4ab5` allowed.
+
+## Two far corners changing, two models
+
+Same setup, 10 trials for each cell, run earlier the same day. `trials-real-model.jsonl` has every trial of that run.
+
+| Model | main 855d3ee | #2890 10f4ab5 |
+| --- | ---: | ---: |
+| GPT-6.1 Terra | 1 of 10 | 10 of 10 |
+| Claude Haiku 5.5 | 8 of 10 | 10 of 10 |
+
+With a window scrolling in the tile's row, both versions finished 1 of 10. On a quiet screen, both finished every trial.
 
 **What isn't real:** the activity is simulated, and the tile is in a small test app that accepts background clicks by position. This isn't Gmail.
 
