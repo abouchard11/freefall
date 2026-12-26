@@ -1,0 +1,14 @@
+diff --git a/app/Sources/FreefallClient/ClientSession.swift b/app/Sources/FreefallClient/ClientSession.swift
+index 6193a03..2273a72 100644
+--- a/app/Sources/FreefallClient/ClientSession.swift
++++ b/app/Sources/FreefallClient/ClientSession.swift
+@@ -719,7 +719,8 @@ public final class ClientSession {
+         if o.targetApp == nil { o.targetApp = config.targetApp }
+         o.mode = config.captureMode
+         // Screen mode: the display the user is working on (the pointer's).
+-        if o.mode == .screen, let d = Displays.containing(Displays.pointer) { o.displayID = d.id }
++        if let v = ProcessInfo.processInfo.environment["FF_TEST_DISPLAY"], let id = UInt32(v) { o.displayID = id }  // speed test only
++        else if o.mode == .screen, let d = Displays.containing(Displays.pointer) { o.displayID = d.id }
+         return o
+     }
+ 
