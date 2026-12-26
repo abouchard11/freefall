@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freefall × abouchard11 · Contribution Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#000; --panel:#0a0a0a; --panel2:#111; --line:#262626; --line2:#333;
+    --text:#ededed; --muted:#8f8f8f; --dim:#666;
+    --blue:#3291ff; --green:#0cce6b; --amber:#f5a623; --red:#ee0000; --violet:#7928ca;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--bg);scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--text);
+    font:14px/1.55 "Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    background-image:radial-gradient(circle at 20% -10%, rgba(50,145,255,.12), transparent 45%),
+                     radial-gradient(circle at 85% 0%, rgba(121,40,202,.10), transparent 40%);
+    background-repeat:no-repeat;
+  }
+  .mono{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+  a{color:inherit;text-decoration:none}
+  a:hover{text-decoration:underline;text-underline-offset:3px}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 24px 80px}
+
+  /* header */
+  header{display:flex;align-items:center;justify-content:space-between;height:64px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(0,0,0,.78);backdrop-filter:blur(12px);z-index:10}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
+  .tri{font-size:17px;color:#fff}
+  .brand span.m{color:var(--muted);font-weight:400}
+  nav{display:flex;gap:22px;font-size:13px;color:var(--muted)}
+  nav a:hover{color:#fff;text-decoration:none}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block}
+
+  /* hero */
+  .hero{padding:56px 0 28px}
+  .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+  h1{font-size:40px;line-height:1.08;letter-spacing:-.035em;font-weight:600;max-width:760px}
+  h1 .g{color:var(--muted)}
+  .sub{color:var(--muted);font-size:15px;max-width:640px;margin-top:16px}
+  .sub a{color:#fff;border-bottom:1px solid var(--line2)}
+
+  /* stat grid */
+  .grid{display:grid;gap:12px}
+  .g6{grid-template-columns:repeat(6,1fr)}
+  .g4{grid-template-columns:repeat(4,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:900px){.g6{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr}.g2{grid-template-columns:1fr}}
+  @media(max-width:560px){.g6{grid-template-columns:repeat(2,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 18px 16px;position:relative;overflow:hidden}
+  .card .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .card .v{font-size:30px;letter-spacing:-.03em;font-weight:600;margin-top:8px;line-height:1}
+  .card .v small{font-size:14px;color:var(--muted);font-weight:400;letter-spacing:0}
+  .card .d{font-size:12px;color:var(--dim);margin-top:8px}
+
+  section{margin-top:44px}
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}
+  h2{font-size:18px;letter-spacing:-.01em;font-weight:600}
+  .sec-head p{color:var(--muted);font-size:13px;max-width:560px;text-align:right}
+
+  /* quality bar */
+  .qbar{display:flex;height:14px;border-radius:7px;overflow:hidden;border:1px solid var(--line);background:#111}
+  .qbar .a{background:linear-gradient(90deg,#0cce6b,#24a148)}
+  .qbar .b{background:#3291ff}
+  .qbar .c{background:#555}
+  .qlegend{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+  .qitem b{font-size:22px;letter-spacing:-.02em;font-weight:600}
+  .qitem span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  .qitem .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);margin-bottom:6px}
+  @media(max-width:700px){.qlegend{grid-template-columns:1fr}}
+
+  /* table */
+  .table{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:760px}
+  th{text-align:left;font-weight:500;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:12px 14px;border-bottom:1px solid var(--line)}
+  td{padding:14px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:#0e0e0e}
+  .pr-title{font-weight:600;font-size:14px;letter-spacing:-.005em}
+  .pr-sub{color:var(--muted);font-size:12px;margin-top:3px}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);white-space:nowrap}
+  .pill.ok{color:#8ef0b5;border-color:#1d4a2e;background:rgba(12,206,107,.08)}
+  .pill.warn{color:#ffd38a;border-color:#6b4a12;background:rgba(245,166,35,.08)}
+  .pill.blue{color:#a9d3ff;border-color:#1e3f66;background:rgba(50,145,255,.1)}
+  .grade{font-weight:600;font-size:12px;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .grade.top{background:rgba(12,206,107,.12);color:#5be59a;border:1px solid #1d4a2e}
+  .grade.good{background:rgba(50,145,255,.12);color:#8fc4ff;border:1px solid #1e3f66}
+  .add{color:var(--green)} .del{color:#ff6b6b}
+
+  /* two col / callouts */
+  .callout{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--panel)}
+  .callout h3{font-size:13px;font-weight:600;letter-spacing:-.005em;margin-bottom:10px}
+  .callout p, .callout li{color:var(--muted);font-size:13px}
+  ul{list-style:none}
+  ul li{position:relative;padding-left:16px;margin:7px 0}
+  ul li::before{content:"";position:absolute;left:0;top:7px;width:6px;height:6px;border-radius:50%;background:#333}
+  ul li strong{color:#ddd;font-weight:500}
+  .kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #171717;font-size:13px}
+  .kv:last-child{border-bottom:none}
+  .kv .k{color:var(--muted)}
+  .kv .v{font-weight:500;text-align:right}
+
+  /* timeline */
+  .tl{position:relative;padding-left:22px}
+  .tl::before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:1px;background:var(--line)}
+  .tl .ev{position:relative;padding:0 0 20px}
+  .tl .ev:last-child{padding-bottom:0}
+  .tl .ev::before{content:"";position:absolute;left:-22px;top:6px;width:9px;height:9px;border-radius:50%;background:#000;border:1px solid #555}
+  .tl .ev.hi::before{background:#0cce6b;border-color:#0cce6b;box-shadow:0 0 0 3px rgba(12,206,107,.15)}
+  .tl .date{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+  .tl .t{font-size:13px;margin-top:3px}
+  .tl .t span{color:var(--muted)}
+
+  /* links row */
+  .links{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media(max-width:900px){.links{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.links{grid-template-columns:1fr}}
+  .link{display:block;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--panel)}
+  .link:hover{border-color:#444;text-decoration:none}
+  .link .n{font-size:13px;font-weight:500}
+  .link .s{font-size:11px;color:var(--dim);margin-top:3px}
+
+  .note{font-size:12px;color:var(--dim);margin-top:12px;line-height:1.6}
+  .note a{color:var(--muted);border-bottom:1px solid #2a2a2a}
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%;height:64px;padding-bottom:0">
+    <div class="brand"><span class="tri">▲</span> Freefall <span class="m">×</span> abouchard11</div>
+    <nav>
+      <a href="#scorecard">Scorecard</a>
+      <a href="#prs">Pull requests</a>
+      <a href="#credit">Credit</a>
+      <a href="#timeline">Timeline</a>
+      <a href="#evidence">Evidence</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="hero">
+    <div class="eyebrow">Contribution review · 26 December 2026</div>
+    <h1>Three Mac pull requests.<br><span class="g">Over half already on main. Zero merged.</span></h1>
+    <p class="sub">Work by <a href="https://github.com/abouchard11">Alex Bouchard · @abouchard11</a> for
+    <a href="https://github.com/walidboulanouar/freefall">walidboulanouar/freefall</a>:
+    <strong>#2890</strong> click &amp; drag accuracy, <strong>#2891</strong> idle updates &amp; screenshot reuse,
+    <strong>#3011</strong> screen capture recovery. Most of #2890 and #2891 reached main on December 26 in one <a href="https://github.com/walidboulanouar/freefall/commit/97ea463fa60fb9d44dce1b1114b1c0ff58abacb9" style="text-decoration:underline">batch commit</a>. The rest is updated for today's main and waiting on review.</p>
+  </div>
+
+  <!-- top stats -->
+  <div class="grid g6">
+    <div class="card"><div class="k">Lines submitted</div><div class="v mono">2,664</div><div class="d">as opened, before the port</div></div>
+    <div class="card"><div class="k">Still to merge</div><div class="v mono">1,116</div><div class="d"><span class="add">+1,116</span> / <span class="del">−100</span> across the three</div></div>
+    <div class="card"><div class="k">Tests added</div><div class="v mono">~81</div><div class="d">1,613 test lines (61%)</div></div>
+    <div class="card"><div class="k">Swift tests</div><div class="v mono">1,051</div><div class="d">all pass with the three combined on 855d3ee</div></div>
+    <div class="card"><div class="k">Files left</div><div class="v mono">14</div><div class="d">4 · 3 · 7</div></div>
+    <div class="card"><div class="k">Merged</div><div class="v mono" style="color:#ffb84d">0<span style="font-size:14px;color:var(--muted)"> / 3</span></div><div class="d">All open · conflicts resolved</div></div>
+  </div>
+
+  <!-- quality -->
+  <section id="scorecard">
+    <div class="sec-head">
+      <h2>Quality scorecard</h2>
+      <p>Honest read of the work itself, judged on measured impact, test depth and what the reviewers asked for.</p>
+    </div>
+    <div class="card" style="padding:22px">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:8px">
+        <span>By lines of contribution</span><span class="mono">2,664 lines</span>
+      </div>
+      <div class="qbar">
+        <div class="a" style="width:46.3%"></div>
+        <div class="b" style="width:53.7%"></div>
+        <div class="c" style="width:0"></div>
+      </div>
+      <div class="qlegend">
+        <div class="qitem">
+          <span class="tag" style="color:#5be59a;border-color:#1d4a2e">Really good</span>
+          <b class="mono">46%</b> <span>1,233 lines · #2891</span>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">Measured gain: hidden companion updates 378 → 25 per 6.3 s (−93%), visible 378 → 76 (−80%), two release builds in opposite orders. Plus a privacy-mask safety fix, benchmark harness and collision tests. Two review rounds adopted.</p>
+        </div>
+        <div class="qitem">
+          <span class="tag" style="color:#8fc4ff;border-color:#1e3f66">Good</span>
+          <b class="mono">54%</b> <span>1,431 lines · #2890 + #3011</span>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">Real safety fixes: false stale-click rejections (#2890, 579 lines) and capture recovery after a display unplug or stall (#3011, 852 lines). Solid regression tests; both reviewers' follow-ups addressed. Not yet signed off.</p>
+        </div>
+        <div class="qitem">
+          <span class="tag">Average / filler</span>
+          <b class="mono">0%</b> <span>0 lines</span>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">No docs-only, typo or rename work. Every change is behaviour with a failing-on-main test.</p>
+        </div>
+      </div>
+    </div>
+    <p class="note">Grade on the work as submitted: one really good PR, two good PRs. On recognition: <strong style="color:#ddd">still pending</strong> — none of the three has merged through its own PR. Two commits on <span class="mono">main</span> list @abouchard11 as a co-author (<span class="mono">75d63e7</span> and <span class="mono">97ea463</span>), and a caret fix was adapted into PR #250 (<span class="mono">f599e95</span>).</p>
+  </section>
+
+  <!-- PR table -->
+  <section id="prs">
+    <div class="sec-head">
+      <h2>Pull requests</h2>
+      <p>Updated 26 Dec 2026. Sizes are what is left after the port to main.</p>
+    </div>
+    <div class="table">
+      <table>
+        <thead>
+          <tr><th>PR</th><th>Grade</th><th>Size</th><th>Tests</th><th>State</th><th>Review &amp; asks</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div class="pr-title"><a href="https://github.com/walidboulanouar/freefall/pull/2891">Reduce idle companion updates and reuse unchanged screenshots on Mac</a></div>
+              <div class="pr-sub mono">#2891 · head b61f2da</div>
+            </td>
+            <td><span class="grade top">Really good</span></td>
+            <td class="mono"><span class="add">+246</span> <span class="del">−38</span><br><span style="color:var(--dim)">90 prod · 156 test<br>was +1,233</span></td>
+            <td class="mono">38<br><span style="color:var(--dim)">@Test</span></td>
+            <td><span class="pill ok">● MERGEABLE</span><br><span class="pill blue" style="margin-top:6px">ready-for-review</span><br><span style="display:block;color:var(--muted);font-size:11px;margin-top:6px">Blocked: REVIEW_REQUIRED</span></td>
+            <td>2 rounds from <strong>@dahani9091</strong> (hash-collision byte compare · padded-row test). Outside retest by <strong>@Joaov41</strong> on macOS 27.3.1: “found nothing that should block”. Linked <span class="mono">#3166</span> (`go`). The idle timer and screenshot reuse are on main. Left: marking only the masked area as changed, and refusing old clicks after the frame shrinks.</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="pr-title"><a href="https://github.com/walidboulanouar/freefall/pull/3011">Recover Mac screen capture after a monitor disconnects or the stream stalls</a></div>
+              <div class="pr-sub mono">#3011 · head fb81c6a</div>
+            </td>
+            <td><span class="grade good">Good</span></td>
+            <td class="mono"><span class="add">+844</span> <span class="del">−46</span><br><span style="color:var(--dim)">309 prod · 533 test</span></td>
+            <td class="mono">25<br><span style="color:var(--dim)">@Test</span></td>
+            <td><span class="pill ok">● MERGEABLE</span><br><span style="display:block;color:var(--muted);font-size:11px;margin-top:6px">Blocked: REVIEW_REQUIRED · needs `go`</span></td>
+            <td>2 asks from <strong>@dahani9091</strong> (clear <span class="mono">invalidThrough</span> after a fresh frame · 10 s restart timeout); both fixed with regression tests in 11417f1. Linked <span class="mono">#3184</span>, awaiting `go`.</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="pr-title"><a href="https://github.com/walidboulanouar/freefall/pull/2890">Avoid rejecting valid clicks on Mac and check both ends of a drag</a></div>
+              <div class="pr-sub mono">#2890 · head 10f4ab5</div>
+            </td>
+            <td><span class="grade good">Good</span></td>
+            <td class="mono"><span class="add">+26</span> <span class="del">−16</span><br><span style="color:var(--dim)">15 prod · 11 test<br>was +579</span></td>
+            <td class="mono">18<br><span style="color:var(--dim)">@Test</span></td>
+            <td><span class="pill ok">● MERGEABLE</span><br><span style="display:block;color:var(--muted);font-size:11px;margin-top:6px">Blocked: REVIEW_REQUIRED · needs `go`</span></td>
+            <td>The drag check is on main. Left: allowing a click between far-apart changes, the behaviour described for the Gmail report in <a href="https://github.com/walidboulanouar/freefall/issues/3212">#3212</a>. Linked <span class="mono">#3183</span>, awaiting `go`.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">All three: <span class="mono">check</span> and <span class="mono">GitGuardian Security Checks</span> = SUCCESS. PR-quality checker score: #2891 <strong>9/9</strong>; #2890 and #3011 <strong>8/9</strong> — only item missing is a `go`-labelled issue (opened #3183 / #3184).</p>
+  </section>
+
+  <!-- credit -->
+  <section id="credit">
+    <div class="sec-head">
+      <h2>Recognition</h2>
+      <p>Where things stand today, and how each contribution will be easy to find.</p>
+    </div>
+    <div class="grid g2">
+      <div class="callout">
+        <h3>On <span class="mono">main</span> today</h3>
+        <div class="kv"><span class="k">Commits authored by @abouchard11</span><span class="v mono">0</span></div>
+        <div class="kv"><span class="k">Co-author trailers</span><span class="v mono">2 · 75d63e7, 97ea463</span></div>
+        <div class="kv"><span class="k">PR numbers named in those commits</span><span class="v mono">1 of 3 · #2890</span></div>
+        <div class="kv"><span class="k">Merged PRs on GitHub</span><span class="v mono">0</span></div>
+        <div class="kv"><span class="k">Adapted in an open PR</span><span class="v mono">#250 · f599e95</span></div>
+        <div class="kv"><span class="k">Unmerged side contributions</span><span class="v mono">#1961 OCR · #2728 bench</span></div>
+      </div>
+      <div class="callout">
+        <h3>Where credit stands</h3>
+        <ul>
+          <li><strong>Co-author credit so far.</strong> A <span class="mono">Co-authored-by</span> trailer on <span class="mono">75d63e7</span> — a 36-file batch with nine co-authors, with no PR numbers. A second trailer on <span class="mono">97ea463</span>, which names #2890 but not #2891.</li>
+          <li><strong>Merging through the PRs</strong> (squash is fine) would give each change its own author and merged-PR record — as CONTRIBUTING describes: “names the pull request … and adds its author as a co-author”.</li>
+          <li><strong>Or porting:</strong> naming each PR in the commit would link every change to the PR and its author.</li>
+          <li><strong>Context.</strong> The repo has 2,140 open PRs and merged 16 since 15 Dec — a lively queue, so clear links help a reader find the work.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid g4" style="margin-top:12px">
+      <div class="card"><div class="k">Repo activity since Dec 15</div><div class="v mono">46</div><div class="d">commits · 143,905 lines added to main</div></div>
+      <div class="card"><div class="k">Review queue</div><div class="v mono">2,140</div><div class="d">open PRs · these three are ready</div></div>
+      <div class="card"><div class="k">Adopted so far</div><div class="v mono">3</div><div class="d">75d63e7 · 97ea463 · f599e95 caret fix</div></div>
+      <div class="card"><div class="k">Evidence attached</div><div class="v mono">100%</div><div class="d">log · video · proof · impact · commands · recording</div></div>
+    </div>
+  </section>
+
+  <!-- timeline -->
+  <section id="timeline">
+    <div class="sec-head">
+      <h2>Timeline</h2>
+      <p>Five days of work, two review loops, one open ask.</p>
+    </div>
+    <div class="grid g2">
+      <div class="card" style="padding:22px">
+        <div class="tl">
+          <div class="ev"><div class="date">Dec 22</div><div class="t">Opened <strong>#2890</strong> and <strong>#2891</strong> <span>— both with proof, videos, commands.</span></div></div>
+          <div class="ev"><div class="date">Dec 23 – 24</div><div class="t"><strong>#2891</strong> reviewed twice by @dahani9091 and retested by @Joaov41 <span>— fixes through 5eb1ad6 → b5f9183.</span></div></div>
+          <div class="ev"><div class="date">Dec 24</div><div class="t">Opened <strong>#3011</strong> <span>— captured a real monitor unplug, watchdog + 10 s restart.</span></div></div>
+          <div class="ev"><div class="date">Dec 24</div><div class="t"><strong>75d63e7</strong> on main <span>— first co-author credit, alongside eight other contributors.</span></div></div>
+          <div class="ev"><div class="date">Dec 25</div><div class="t">All three bring new commits, evidence and full local <span class="mono">make ci</span>; email to Walid sent.</div></div>
+          <div class="ev hi"><div class="date">Dec 26 · today</div><div class="t"><strong>Clean full <span class="mono">make ci: PASS</span></strong> on d83c6f6 <span>— 799 Swift tests, 8,036 Python, coverage 90.06%.</span></div></div>
+          <div class="ev hi"><div class="date">Dec 26 · today</div><div class="t">Opened <strong>#3183</strong> &amp; <strong>#3184</strong> (the last `go` gap), pinged @dahani9091, sent follow-up to Walid.</div></div>
+          <div class="ev hi"><div class="date">Dec 26 · today</div><div class="t"><strong>97ea463</strong> on main <span>— ports most of #2890 and #2891. All three PRs then updated for main 855d3ee, with new proof and recordings.</span></div></div>
+        </div>
+      </div>
+      <div class="callout">
+        <h3>What gets eyes on it next</h3>
+        <ul>
+          <li><strong>Walid's reply</strong> — the decision on how the three PRs land: merged via their PRs (squash is fine) or ported with each PR named.</li>
+          <li><strong>Add `go`</strong> to #3183 and #3184 → #2890/#3011 reach 9/9 and match #2891's ready-for-review state.</li>
+          <li><strong>Workflow approval</strong> — a maintainer has to let the checks run on the new commits before a review.</li>
+          <li><strong>Public proof to cite:</strong> @Joaov41's retest on #2891, the two rounds of @dahani9091's asks answered, and the full CI pass log.</li>
+        </ul>
+        <div class="kv" style="margin-top:8px"><span class="k">PR evidence videos</span><span class="v"><a href="https://raw.githubusercontent.com/abouchard11/freefall/aee9c730e664d4468b6a4fe7ccea877d7ff60c97/2891.mp4">2891.mp4</a> · <a href="https://raw.githubusercontent.com/abouchard11/freefall/aee9c730e664d4468b6a4fe7ccea877d7ff60c97/2890.mp4">2890.mp4</a> · <a href="https://midnightdev.dev/media/freefall/monitor.mp4">monitor.mp4</a></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- evidence -->
+  <section id="evidence">
+    <div class="sec-head">
+      <h2>Evidence &amp; artifacts</h2>
+      <p>Every claim above has an artifact behind it.</p>
+    </div>
+    <div class="links">
+      <a class="link" href="https://github.com/walidboulanouar/freefall/pull/2891"><div class="n">PR #2891</div><div class="s">masked areas + shrinking frames · b61f2da</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/pull/3011"><div class="n">PR #3011</div><div class="s">capture recovery · fb81c6a</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/pull/2890"><div class="n">PR #2890</div><div class="s">clicks between far-apart changes · 10f4ab5</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/issues/3166"><div class="n">Issue #3166</div><div class="s">go-labelled invitation for #2891</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/issues/3183"><div class="n">Issue #3183</div><div class="s">invitation requested for #2890</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/issues/3184"><div class="n">Issue #3184</div><div class="s">invitation requested for #3011</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/commit/75d63e7e1f99df2296146b94af78bedbc91690fe"><div class="n">Commit 75d63e7</div><div class="s">the batch that carries nine co-authors</div></a>
+      <a class="link" href="https://github.com/walidboulanouar/freefall/commit/97ea463fa60fb9d44dce1b1114b1c0ff58abacb9"><div class="n">Commit 97ea463</div><div class="s">the port of #2890 and #2891</div></a>
+      <a class="link" href="https://midnightdev.dev/media/freefall/evidence.zip"><div class="n">Evidence ZIP</div><div class="s">#3011 recordings, logs, rerun script</div></a>
+    </div>
+  </section>
+
+  <footer>
+    <span>Freefall × abouchard11 · contribution summary · built 26 Dec 2026</span>
+    <span class="mono">sources: GitHub API · upstream main · local make ci · review transcripts</span>
+  </footer>
+</div>
+</body>
+</html>
