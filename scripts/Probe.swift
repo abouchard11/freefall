@@ -45,6 +45,7 @@ import CoreVideo
         posted += await click("same_row", [[10, 390, 20, 20], corner])
         posted += await click("same_column", [[630, 10, 20, 20], corner])
         posted += await click("target", [[630, 390, 20, 20], corner])
+        posted += await click("beside", [[655, 415, 10, 10]])
         posted += await click("fresh", [[10, 10, 20, 20], corner], frame: 2)
         precondition(posted == 0)
         print("posted", posted)
