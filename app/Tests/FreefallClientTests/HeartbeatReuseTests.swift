@@ -131,6 +131,76 @@ import Testing
         #expect(box.frames[3].jpeg == Self.marker)
     }
 
+    private func paddedWhite(padding: UInt8) throws -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 160, 120, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferBytesPerRowAlignmentKey: 512] as CFDictionary, &buffer)
+        let pb = try #require(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(pb)
+        try #require(stride > 160 * 4)
+        CVPixelBufferLockBaseAddress(pb, [])
+        if let base = CVPixelBufferGetBaseAddress(pb) {
+            memset(base, Int32(padding), stride * 120)
+            for y in 0..<120 {
+                memset(base.advanced(by: y * stride), 0xFF, 160 * 4)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        return pb
+    }
+
+    @Test func aPaddedBufferChangeBelowTheFirstRowStillEncodesOnAHashCollision() throws {
+        let first = try paddedWhite(padding: 0xAA)
+        #expect(ScreenCapturer.digest(first) == ScreenCapturer.digest(try SecureFieldMaskTests.white()))
+
+        let (c, box) = try capturer()
+        c.pixelDigest = { _ in 42 }
+        try heartbeat(c, first)
+        try #require(box.frames.count == 1)
+        c.lastEncoded?.jpeg = Self.marker
+
+        // Different padding bytes outside width * 4 still reuse the cached JPEG.
+        let sameActive = try paddedWhite(padding: 0x55)
+        try heartbeat(c, sameActive)
+        try #require(box.frames.count == 2)
+        #expect(box.frames[1].jpeg == Self.marker)
+
+        // Mutating one pixel in a middle row of a padded buffer forces a fresh encode.
+        let changedMiddle = try paddedWhite(padding: 0x55)
+        CVPixelBufferLockBaseAddress(changedMiddle, [])
+        if let base = CVPixelBufferGetBaseAddress(changedMiddle) {
+            let stride = CVPixelBufferGetBytesPerRow(changedMiddle)
+            let middleRow = base.advanced(by: 73 * stride).assumingMemoryBound(to: UInt32.self)
+            middleRow[91] = 0xFF000000
+        }
+        CVPixelBufferUnlockBaseAddress(changedMiddle, [])
+        #expect(ScreenCapturer.digest(changedMiddle) != ScreenCapturer.digest(first))
+        try heartbeat(c, changedMiddle)
+        try #require(box.frames.count == 3)
+        #expect(box.frames[2].jpeg != Self.marker)
+
+        // The cache refreshes from the padded buffer, so repeating it reuses it again.
+        c.lastEncoded?.jpeg = Self.marker
+        try heartbeat(c, changedMiddle)
+        try #require(box.frames.count == 4)
+        #expect(box.frames[3].jpeg == Self.marker)
+
+        // Mutating one pixel in the final row of a padded buffer also forces a fresh encode.
+        let changedLast = try paddedWhite(padding: 0x55)
+        CVPixelBufferLockBaseAddress(changedLast, [])
+        if let base = CVPixelBufferGetBaseAddress(changedLast) {
+            let stride = CVPixelBufferGetBytesPerRow(changedLast)
+            let middleRow = base.advanced(by: 73 * stride).assumingMemoryBound(to: UInt32.self)
+            middleRow[91] = 0xFF000000
+            let lastRow = base.advanced(by: 119 * stride).assumingMemoryBound(to: UInt32.self)
+            lastRow[159] = 0xFF000000
+        }
+        CVPixelBufferUnlockBaseAddress(changedLast, [])
+        try heartbeat(c, changedLast)
+        try #require(box.frames.count == 5)
+        #expect(box.frames[4].jpeg != Self.marker)
+    }
+
     @Test func anUnchangedPictureIsNotEncodedAgain() throws {
         for privateMode in [false, true] {
             let (c, box) = try primed(privateMode: privateMode)
