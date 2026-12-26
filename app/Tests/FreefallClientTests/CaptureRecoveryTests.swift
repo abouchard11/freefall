@@ -44,8 +44,10 @@ struct CaptureRecoveryTests {
         let snap = ElementSnapshot(role: "AXButton", name: "Send", frame: [880, 490, 40, 20], enabled: true, pid: 1)
         let table = s.tables.add([ElementEntry(info: info, actionable: true, snapshot: snap, ref: AXNode.application(pid: 1))])
         s.queue = [WireCommand(cmdID: "queued", line: "click 100 80", frameSeq: 1, mode: "dry-run")]
+        s.frameMenuItems[1] = [(rect: CGRect(x: 80, y: 60, width: 60, height: 40), title: "Dark")]
         s.captureStopped(c)
         #expect(s.queue.isEmpty && s.latest == nil && s.frames.isEmpty && s.history.entries.isEmpty)
+        #expect(s.frameMenuItems.isEmpty && s.menuSnapshots.isEmpty)  // menu positions from the old screen
         #expect(s.tables.lookup(table: table, n: 1) == nil)
         s.cancelCaptureRestart()
         s.capturer = s.newCapturer()

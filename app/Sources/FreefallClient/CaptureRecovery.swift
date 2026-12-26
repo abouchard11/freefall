@@ -47,6 +47,8 @@ extension ClientSession {
         latest = nil
         tables.removeAll()
         lastTable = nil
+        frameMenuItems.removeAll()
+        menuSnapshots.removeAll()
         pendingElements = nil
     }
 
