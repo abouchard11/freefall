@@ -80,6 +80,55 @@ import Testing
         let pixels = try #require(buffer)
         try #require(CVPixelBufferGetBytesPerRow(pixels) >= 32)
         #expect(ScreenCapturer.digest(pixels) == nil)
+        #expect(ScreenCapturer.pixelRows(pixels) == nil)
+    }
+
+    @Test func aHashCollisionStillEncodesWhenOnePixelChanges() throws {
+        let (c, box) = try capturer()
+        c.pixelDigest = { _ in 42 }
+        let white = try SecureFieldMaskTests.white()
+        try heartbeat(c, white)
+        try #require(box.frames.count == 1)
+        #expect(c.lastEncoded?.inputs.digest == 42)
+        c.lastEncoded?.jpeg = Self.marker
+
+        // Identical active pixels with different row-stride padding still reuse the cached JPEG.
+        var paddedBuffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 160, 120, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferBytesPerRowAlignmentKey: 512] as CFDictionary, &paddedBuffer)
+        let padded = try #require(paddedBuffer)
+        let paddedStride = CVPixelBufferGetBytesPerRow(padded)
+        try #require(paddedStride > 160 * 4)
+        CVPixelBufferLockBaseAddress(padded, [])
+        if let base = CVPixelBufferGetBaseAddress(padded) {
+            memset(base, 0xAA, paddedStride * 120)
+            for y in 0..<120 {
+                memset(base.advanced(by: y * paddedStride), 0xFF, 160 * 4)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(padded, [])
+        try heartbeat(c, padded)
+        try #require(box.frames.count == 2)
+        #expect(box.frames[1].jpeg == Self.marker)
+
+        // With the same constant digest, changing a single pixel in the last row forces a fresh encode.
+        let changed = try SecureFieldMaskTests.white()
+        CVPixelBufferLockBaseAddress(changed, [])
+        if let base = CVPixelBufferGetBaseAddress(changed) {
+            let stride = CVPixelBufferGetBytesPerRow(changed)
+            let lastRow = base.advanced(by: 119 * stride).assumingMemoryBound(to: UInt32.self)
+            lastRow[159] = 0xFF000000
+        }
+        CVPixelBufferUnlockBaseAddress(changed, [])
+        try heartbeat(c, changed)
+        try #require(box.frames.count == 3)
+        #expect(box.frames[2].jpeg != Self.marker)
+
+        // The cache now stores the changed pixel rows, so repeating that frame reuses it again.
+        c.lastEncoded?.jpeg = Self.marker
+        try heartbeat(c, changed)
+        try #require(box.frames.count == 4)
+        #expect(box.frames[3].jpeg == Self.marker)
     }
 
     @Test func anUnchangedPictureIsNotEncodedAgain() throws {

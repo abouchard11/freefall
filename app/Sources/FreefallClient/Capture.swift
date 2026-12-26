@@ -91,15 +91,19 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// are the same picture.
     struct FrameInputs: Equatable {
         let layout: FrameLayout
-        /// Hash of every pixel, for heartbeats only. `FrameGate` compares a
-        /// coarse grid, so its "unchanged" can miss a small change; the
-        /// heartbeat is what delivers it. Nil: always encode.
-        var pixels: Int?
+        /// Hash and packed 32-bit BGRA rows, for heartbeats only. `FrameGate`
+        /// compares a coarse grid, so its "unchanged" can miss a small
+        /// change; the heartbeat is what delivers it. Nil: always encode.
+        var digest: Int?
+        var pixels: Data?
     }
 
     /// The last encoded frame and what it was made of. A heartbeat with equal
     /// inputs sends it again, so a quiet screen costs no encode. Capture queue only.
     var lastEncoded: (inputs: FrameInputs, jpeg: Data, windows: Int?)?
+    /// Hash of a pixel buffer's active rows, checked before the byte-for-byte
+    /// comparison. Replaceable in tests to exercise hash collisions.
+    var pixelDigest: (CVPixelBuffer) -> Int? = { ScreenCapturer.digest($0) }
     let ci = CIContext(options: [.cacheIntermediates: false])
     var display: DisplayGeometry
     public private(set) var framesSeen = 0
@@ -733,14 +737,22 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let visible = shown.map { CaptureSource.maskRects(windows: $0, mapping: mapping) }
         let hidden = Self.fieldRects(fields, width: width, height: height, area: area, visible: visible)
         let layout = FrameLayout(width: width, height: height, area: area, hidden: hidden, shown: visible)
-        let inputs = FrameInputs(layout: layout, pixels: changed?.isEmpty == true ? Self.digest(pb) : nil)
+        let heartbeatDigest = changed?.isEmpty == true ? pixelDigest(pb) : nil
         let jpeg: Data
         var windows: Int?
-        if inputs.pixels != nil, let last = previous, last.inputs == inputs {
-            // The same picture with the same masks: nothing to encode.
+        let savedPixels: Data?
+        if let digest = heartbeatDigest,
+           let last = previous,
+           last.inputs.layout == layout,
+           last.inputs.digest == digest,
+           let cachedPixels = last.inputs.pixels,
+           Self.samePixels(pb, as: cachedPixels) {
+            // The same picture with the same masks and identical pixel bytes: nothing to encode.
             jpeg = last.jpeg
             windows = last.windows
+            savedPixels = cachedPixels
         } else {
+            savedPixels = heartbeatDigest != nil ? Self.pixelRows(pb) : nil
             let image = Self.redacted(CIImage(cvPixelBuffer: pb), rects: layout.hidden, height: height)
             if let shown = layout.shown {
                 guard let out = Self.maskedJPEG(image, rects: shown, height: height,
@@ -755,23 +767,70 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         // The process may have exited while encoding: drop the frame.
         if let id, !boundAlive(id) { return }
         guard canSendFrames else { return }
-        if inputs.pixels != nil { lastEncoded = (inputs, jpeg, windows) }
+        if let digest = heartbeatDigest, let savedPixels {
+            lastEncoded = (FrameInputs(layout: layout, digest: digest, pixels: savedPixels), jpeg, windows)
+        }
         send(jpeg, layout: layout, changed: changed, windows: windows, captured: captured)
     }
 
     /// A hash of every pixel in `pb` (32-bit BGRA), or nil when it cannot be read.
     static func digest(_ pb: CVPixelBuffer) -> Int? {
+        withBGRARows(pb) { base, stride, row, height in
+            var hasher = Hasher()
+            if stride == row {
+                hasher.combine(bytes: UnsafeRawBufferPointer(start: base, count: row * height))
+            } else {
+                for y in 0..<height {
+                    hasher.combine(bytes: UnsafeRawBufferPointer(start: base.advanced(by: y * stride), count: row))
+                }
+            }
+            return hasher.finalize()
+        }
+    }
+
+    /// Every active pixel row in `pb` (32-bit BGRA, row padding stripped), or nil when it cannot be read.
+    static func pixelRows(_ pb: CVPixelBuffer) -> Data? {
+        withBGRARows(pb) { base, stride, row, height in
+            if stride == row {
+                return Data(bytes: base, count: row * height)
+            }
+            var copy = Data(capacity: row * height)
+            for y in 0..<height {
+                copy.append(base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self), count: row)
+            }
+            return copy
+        }
+    }
+
+    /// True when `pb` is a readable 32-bit BGRA buffer whose active pixel rows match `saved` byte for byte.
+    static func samePixels(_ pb: CVPixelBuffer, as saved: Data) -> Bool {
+        withBGRARows(pb) { base, stride, row, height in
+            guard saved.count == row * height else { return false }
+            return saved.withUnsafeBytes { raw in
+                guard let expected = raw.baseAddress else { return saved.isEmpty }
+                if stride == row {
+                    return memcmp(base, expected, saved.count) == 0
+                }
+                for y in 0..<height {
+                    if memcmp(base.advanced(by: y * stride), expected.advanced(by: y * row), row) != 0 {
+                        return false
+                    }
+                }
+                return true
+            }
+        } ?? false
+    }
+
+    private static func withBGRARows<T>(_ pb: CVPixelBuffer,
+                                        _ body: (UnsafeRawPointer, Int, Int, Int) -> T) -> T? {
         guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
-        let stride = CVPixelBufferGetBytesPerRow(pb), row = CVPixelBufferGetWidth(pb) * 4
-        guard stride >= row else { return nil }
-        var hasher = Hasher()
-        for y in 0..<CVPixelBufferGetHeight(pb) {
-            hasher.combine(bytes: UnsafeRawBufferPointer(start: base + y * stride, count: row))
-        }
-        return hasher.finalize()
+        let width = CVPixelBufferGetWidth(pb), height = CVPixelBufferGetHeight(pb)
+        let stride = CVPixelBufferGetBytesPerRow(pb), row = width * 4
+        guard width > 0, height > 0, stride >= row else { return nil }
+        return body(UnsafeRawPointer(base), stride, row, height)
     }
 
     /// True while the bound process still runs under its pid. Once it exits
