@@ -104,7 +104,11 @@ class Delegate:NSObject,SCRecordingOutputDelegate {
 let app=NSApplication.shared
 app.setActivationPolicy(.accessory)
 let view=View(frame:NSRect(x:0,y:0,width:960,height:540))
-let win=NSPanel(contentRect:view.bounds,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+// Always 1920x1080 real pixels, whatever the display's scale, so the clip fills the frame.
+let zoom = 2 / (NSScreen.main?.backingScaleFactor ?? 2)
+view.setFrameSize(NSSize(width: 960 * zoom, height: 540 * zoom))
+view.setBoundsSize(NSSize(width: 960, height: 540))
+let win=NSPanel(contentRect:view.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
 win.contentView=view;win.title="Freefall private test "+id;win.ignoresMouseEvents=true;win.hasShadow=false
 win.center();win.orderFrontRegardless()
 let delegate=Delegate()
