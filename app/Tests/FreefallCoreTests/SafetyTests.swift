@@ -206,11 +206,183 @@ import Testing
         #expect(stale((640, 400), [[600, 360, 5, 5]], box: [600, 360, 80, 80]))
     }
 
-    /// Known limit, as on main. Frame pixels from the report in #3212: Gmail's
-    /// dark theme blinks a 5x7 light 16 px left of and 15 px above Compose.
-    @Test func aBlinkingLightBesideTheTargetStillMakesItStale() {
+    /// Frame pixels from the report in #3212: Gmail's dark theme blinks a 5x7
+    /// light 16 px left of and 15 px above Compose. Without a record of it
+    /// blinking before the planned frame, it is a change like any other.
+    @Test func aLightNotSeenBlinkingBeforeMakesTheTargetStale() {
         #expect(stale((126, 95), [[105, 73, 5, 7]]))
         #expect(stale((126, 95), [[105, 73, 5, 7], Self.farClock]))
+    }
+
+    /// A 1280x800 screen that records every frame the way the capturer does.
+    struct Screen: CustomStringConvertible {
+        var description: String { "frame \(seq)" }  // a failed check would print every sample
+        var history = FrameHistory()
+        var luma = [UInt8](repeating: 30, count: 256 * 160)
+        var seq: UInt32 = 0
+        var ts = 0.0
+
+        /// One frame, `after` seconds later, in which each area took a new brightness.
+        mutating func frame(_ changes: [(area: [Int], value: UInt8)], box: [Int]? = nil, after: Double = 0.5) {
+            for (a, value) in changes {
+                for row in (a[1] / 5)...((a[1] + a[3] - 1) / 5) {
+                    for col in (a[0] / 5)...((a[0] + a[2] - 1) / 5) { luma[row * 256 + col] = value }
+                }
+            }
+            let areas = changes.map(\.area)
+            let x = areas.map { $0[0] }.min()!, y = areas.map { $0[1] }.min()!
+            seq += 1
+            ts += after
+            history.record(seq: seq, ts: ts,
+                           changedRect: box ?? [x, y, areas.map { $0[0] + $0[2] }.max()! - x, areas.map { $0[1] + $0[3] }.max()! - y],
+                           changedRects: areas,
+                           samples: FrameSamples(cols: 256, rows: 160, width: 1280, height: 800, luma: luma))
+        }
+
+        /// The light goes on and off, `times` frames in all, ending dark.
+        mutating func blink(_ light: [Int], times: Int = 6, every: Double = 0.5) {
+            for i in 0..<times { frame([(light, i.isMultiple(of: 2) ? 200 : 60)], after: every) }
+        }
+
+        /// The check at the last frame, 5 s on.
+        func stale(_ point: (x: Int, y: Int), plannedOn seq: UInt32) -> Bool {
+            history.isStale(seq: seq, now: ts + 5, point: point)
+        }
+    }
+
+    static let light = [105, 73, 5, 7], compose = (x: 126, y: 95)
+
+    /// The dark-theme click from #3212.
+    @Test func aLightThatWasAlreadyBlinkingDoesNotMakeTheTargetStale() {
+        var s = Screen()
+        s.blink(Self.light)
+        let planned = s.seq
+        s.frame([(Self.light, 200)])
+        #expect(!s.stale(Self.compose, plannedOn: planned))
+        s.frame([(Self.light, 60)])
+        s.history.record(seq: 9, ts: s.ts + 0.5, changedRect: [])  // heartbeat
+        #expect(!s.stale(Self.compose, plannedOn: planned))
+        // Planned while the light was on.
+        #expect(!s.stale(Self.compose, plannedOn: planned + 1))
+        // The avatar far away changes in the same frame as the light.
+        s.seq = 9
+        s.frame([(Self.light, 200), ([1230, 40, 30, 30], 120)])
+        #expect(!s.stale(Self.compose, plannedOn: planned))
+    }
+
+    @Test func aRealChangeWhereTheLightBlinksMakesTheTargetStale() {
+        var s = Screen()
+        s.blink(Self.light)
+        let planned = s.seq
+        s.frame([(Self.light, 120)])  // neither on nor off
+        #expect(s.stale(Self.compose, plannedOn: planned))
+        // It stays stale when the light goes on blinking afterwards.
+        s.frame([(Self.light, 200)])
+        s.frame([(Self.light, 60)])
+        #expect(s.stale(Self.compose, plannedOn: planned))
+        // Seen once before, but not as part of the blink.
+        var once = Screen()
+        once.frame([(Self.light, 120)])
+        once.blink(Self.light)
+        let after = once.seq
+        once.frame([(Self.light, 120)])
+        #expect(once.stale(Self.compose, plannedOn: after))
+    }
+
+    @Test func aNewChangeBesideABlinkingLightMakesTheTargetStale() {
+        for change in [[110, 73, 5, 7], [115, 110, 5, 5], [140, 140, 5, 5], [600, 95, 40, 12], [126, 600, 12, 20], [120, 90, 10, 10]] {
+            for together in [true, false] {
+                var s = Screen()
+                s.blink(Self.light)
+                let planned = s.seq
+                if together {
+                    s.frame([(Self.light, 200), (change, 140)])
+                } else {
+                    s.frame([(Self.light, 200)])
+                    s.frame([(change, 140)])
+                }
+                #expect(s.stale(Self.compose, plannedOn: planned), "\(change), together: \(together)")
+            }
+        }
+    }
+
+    /// The eight cases from the second review of #2890, each beside a light
+    /// that was already blinking 16 px from the target.
+    @Test func theReviewCasesStayStaleBesideABlinkingLight() {
+        let corners = [[0, 0, 40, 40], [1240, 760, 40, 40]]
+        let cases: [(target: (x: Int, y: Int), areas: [[Int]], box: [Int]?)] = [
+            ((100, 100), [[115, 115, 9, 9]], nil),
+            ((100, 100), [[140, 140, 5, 5]], nil),
+            ((640, 400), corners + [[940, 413, 160, 12]], nil),
+            ((640, 400), corners + [[940, 416, 160, 12]], nil),
+            ((640, 400), corners + [[940, 376, 160, 12]], nil),
+            ((640, 400), corners + [[652, 100, 12, 20]], nil),
+            ((640, 400), [[0, 0, 40, 40], [1240, 0, 40, 40]], [0, 0, 1280, 800]),
+            ((640, 400), [[600, 360, 5, 5]], [600, 360, 80, 80]),
+        ]
+        for c in cases {
+            let light = [c.target.x - 21, c.target.y - 22, 5, 7]
+            var s = Screen()
+            s.blink(light)
+            let planned = s.seq
+            s.frame([(light, 200)])
+            #expect(!s.stale(c.target, plannedOn: planned))
+            s.frame(c.areas.map { ($0, 140) }, box: c.box)
+            #expect(s.stale(c.target, plannedOn: planned), "\(c.areas)")
+        }
+    }
+
+    /// A label or a row that keeps flipping is not a light. Both pictures are
+    /// known, but the click was planned on one of them.
+    @Test func aLabelThatFlipsBetweenTwoNamesMakesTheTargetStale() {
+        for area in [[330, 394, 200, 12], [310, 380, 500, 40], [320, 370, 15, 15], [330, 394, 15, 10]] {
+            var s = Screen()
+            s.blink(area)
+            let planned = s.seq
+            s.frame([(area, 200)])
+            #expect(s.stale((300, 400), plannedOn: planned), "\(area)")
+        }
+        // Two small lights that together are as wide as a label.
+        var two = Screen()
+        let pair = [Self.light, [145, 73, 5, 7]]
+        for i in 0..<7 { two.frame(pair.map { ($0, i.isMultiple(of: 2) ? 200 : 60) }) }
+        #expect(two.stale(Self.compose, plannedOn: 6))
+    }
+
+    @Test func aLightRightBesideThePointMakesTheTargetStale() {
+        for (gap, stale) in [(1, true), (5, true), (8, true), (9, false)] {
+            var s = Screen()
+            let area = [640 + gap, 395, 5, 10]
+            s.blink(area)
+            let planned = s.seq
+            s.frame([(area, 200)])
+            #expect(s.stale((640, 400), plannedOn: planned) == stale, "\(gap) px")
+        }
+    }
+
+    @Test func aBlinkCountsOnlyWhenItIsWellKnownAndNotTheTarget() {
+        // It covers the target itself.
+        var target = Screen()
+        target.blink([120, 90, 10, 10])
+        target.frame([([120, 90, 10, 10], 200)])
+        #expect(target.stale(Self.compose, plannedOn: 6))
+        // Too few turns before the planned frame; those after it do not help.
+        var young = Screen()
+        young.blink(Self.light, times: 4)
+        young.blink(Self.light, times: 8)
+        #expect(young.stale(Self.compose, plannedOn: 4))
+        // Two pictures taking turns every 4 s, such as a carousel.
+        var slow = Screen()
+        slow.blink(Self.light, times: 12, every: 4)
+        slow.frame([(Self.light, 200)])
+        #expect(slow.stale(Self.compose, plannedOn: 12))
+        // An unknown change just before the planned frame, such as new masks.
+        var masked = Screen()
+        masked.blink(Self.light)
+        masked.history.record(seq: 7, ts: masked.ts + 0.1, changedRect: [0, 0, 1280, 800])
+        masked.seq = 7
+        masked.frame([(Self.light, 200)])
+        #expect(masked.stale(Self.compose, plannedOn: 7))
     }
 
     /// The Gmail case from the review: the avatar and the Inbox count

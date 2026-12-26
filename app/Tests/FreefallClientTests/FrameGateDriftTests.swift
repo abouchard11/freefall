@@ -70,6 +70,37 @@ struct FrameGateDriftTests {
         #expect(!history.isStale(seq: frames[1].seq, now: 3, point: (80, 60)))
     }
 
+    /// The capturer's own frames carry what the blink check needs (#3212).
+    @Test func aBlinkSeenByTheCapturerDoesNotMakeItsNeighborStale() throws {
+        var frames: [CapturedFrame] = []
+        let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
+        c.display = SecureFieldMaskTests.area
+        c.passwordManagerWindows = { [] }
+        c.secureFields = { _ in .mask([]) }
+        let pb = try SecureFieldMaskTests.white()
+        // An 8x8 light at (50, 30), 22 px left of and up from the target.
+        func show(_ value: UInt8) {
+            CVPixelBufferLockBaseAddress(pb, [])
+            let pixels = CVPixelBufferGetBaseAddress(pb)!, stride = CVPixelBufferGetBytesPerRow(pb)
+            for y in 30..<38 { memset(pixels + y * stride + 50 * 4, Int32(value), 8 * 4) }
+            CVPixelBufferUnlockBaseAddress(pb, [])
+            c.process(pb, status: nil, displayTime: nil, captured: nil)
+        }
+        show(255)
+        for i in 0..<8 { show(i.isMultiple(of: 2) ? 0 : 200) }
+        show(100)
+        try #require(frames.count == 10)
+        #expect(frames[0].samples == nil)  // first frame: everything may have changed
+        #expect(frames[1...].allSatisfy { $0.samples != nil })
+        var history = FrameHistory()
+        for (i, f) in frames.enumerated() {
+            if i == 9 { #expect(!history.isStale(seq: frames[6].seq, now: 9, point: (80, 60))) }
+            history.record(seq: f.seq, ts: Double(i) / 2, changedRect: f.changedRect, changedRects: f.changedRects, samples: f.samples)
+        }
+        // The last frame shows a brightness the light never had.
+        #expect(history.isStale(seq: frames[6].seq, now: 9, point: (80, 60)))
+    }
+
     @Test func movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() throws {
         var frames: [CapturedFrame] = []
         let c = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }

@@ -957,7 +957,7 @@ public final class ClientSession {
         // During a task, something on screen must say so (review-1 reads these lines).
         if IndicatorWatch.check(.frame) { events.log("indicator miss: frame \(public: f.seq), \(public: IndicatorWatch.counts)") }
         send(EventType.mediaFrameMeta, f.meta)
-        history.record(seq: f.seq, ts: f.ts, changedRect: f.changedRect, changedRects: f.changedRects)
+        history.record(seq: f.seq, ts: f.ts, changedRect: f.changedRect, changedRects: f.changedRects, samples: f.samples)
         frames[f.seq] = f.mapping
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping

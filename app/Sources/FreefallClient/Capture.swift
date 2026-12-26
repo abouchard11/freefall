@@ -21,6 +21,8 @@ public struct CapturedFrame: Sendable {
     public var changedRect: [Int]?
     /// The separate areas inside `changedRect` that changed; stays on the client.
     public var changedRects: [[Int]]? = nil
+    /// The samples `changedRects` was found with; stays on the client too.
+    public var samples: FrameSamples? = nil
     public var cropped = false
     /// Target-app capture: how many of the app's windows the frame shows.
     public var windows: Int?
@@ -937,8 +939,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         missedChange = false
         let box = full ? [0, 0, layout.width, layout.height] : changed
         let rects = !full && changed?.isEmpty == false ? gate.changedRects : nil
+        let samples = rects == nil ? nil : gate.last.map {
+            FrameSamples(cols: FrameGate.cols, rows: FrameGate.rows, width: layout.width, height: layout.height, luma: $0)
+        }
         onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
-                              changedRect: box, changedRects: rects, cropped: layout.area != fullDisplay,
+                              changedRect: box, changedRects: rects, samples: samples, cropped: layout.area != fullDisplay,
                               windows: windows, captured: captured))
     }
 

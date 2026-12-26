@@ -200,6 +200,38 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// The brightness samples one frame was checked with: `cols` x `rows` points
+/// spread evenly over a `width` x `height` frame, row by row.
+public struct FrameSamples: Equatable, Sendable {
+    public var cols: Int, rows: Int
+    public var width: Int, height: Int
+    public var luma: [UInt8]
+
+    public init(cols: Int, rows: Int, width: Int, height: Int, luma: [UInt8]) {
+        self.cols = cols
+        self.rows = rows
+        self.width = width
+        self.height = height
+        self.luma = luma
+    }
+
+    /// The samples inside `rects` (`[x, y, w, h]` in frame pixels), or nil
+    /// when a rect is malformed or has no sample.
+    func look(at rects: [[Int]]) -> [UInt8]? {
+        guard cols > 0, rows > 0, width > 0, height > 0, luma.count == cols * rows else { return nil }
+        var out: [UInt8] = []
+        for r in rects {
+            guard r.count == 4, r[0] >= 0, r[1] >= 0, r[2] > 0, r[3] > 0,
+                  r[0] + r[2] <= width, r[1] + r[3] <= height else { return nil }
+            // Every cell the rect reaches into, also partly.
+            for row in (r[1] * rows / height)...(((r[1] + r[3]) * rows - 1) / height) {
+                for col in (r[0] * cols / width)...(((r[0] + r[2]) * cols - 1) / width) { out.append(luma[row * cols + col]) }
+            }
+        }
+        return out.isEmpty ? nil : out
+    }
+}
+
 /// Stale-target check (PROTOCOL.md "Ordering and freshness"): drop a command
 /// whose frame is older than `staleMs` when the screen changed since.
 public struct FrameHistory: Sendable {
@@ -210,6 +242,8 @@ public struct FrameHistory: Sendable {
         /// The separate areas that changed, when the capturer knows them.
         /// `changedRect` is only the box around them.
         public var changedRects: [[Int]]?
+        /// What the capturer compared to find `changedRects`; nil when unknown.
+        public var samples: FrameSamples?
     }
 
     public var staleMs: Double
@@ -221,8 +255,9 @@ public struct FrameHistory: Sendable {
         self.capacity = capacity
     }
 
-    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?, changedRects: [[Int]]? = nil) {
-        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect, changedRects: changedRects))
+    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?, changedRects: [[Int]]? = nil,
+                                samples: FrameSamples? = nil) {
+        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect, changedRects: changedRects, samples: samples))
         if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
     }
 
@@ -243,29 +278,80 @@ public struct FrameHistory: Sendable {
     /// is the command's target in frame pixels. Only a frame whose changes come
     /// within `radius` of the target, taken as one box, can make it stale. It
     /// does when a changed area is within `radius` of the target itself, or in
-    /// the target's own row or column.
+    /// the target's own row or column, unless all of that is one small light
+    /// that was already blinking before frame `seq` (`wasBlinking`).
     public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48) -> Bool {
         guard let seq, let base = entries.first(where: { $0.seq == seq }) else { return false }
         guard (now - base.ts) * 1000 > staleMs else { return false }
         let later = entries.filter { $0.seq > seq }
         guard !later.isEmpty else { return false }
         guard let p = point else { return true }
+        var near: Set<[Int]> = []  // every area by the target or in its row or column
+        var touched = false  // one of them is in a frame whose box reaches the target
         for e in later {
             guard let r = e.changedRect else { return true }  // unknown region: assume it changed
             if r.isEmpty { continue }  // heartbeat: nothing changed since the previous frame
             guard r.count == 4 else { return true }
-            guard p.x + radius >= r[0], p.x - radius <= r[0] + r[2],
-                  p.y + radius >= r[1], p.y - radius <= r[1] + r[3] else { continue }
+            let reaches = p.x + radius >= r[0] && p.x - radius <= r[0] + r[2]
+                && p.y + radius >= r[1] && p.y - radius <= r[1] + r[3]
 
             // Row and column, not only the point: a list can scroll under
             // identical checkboxes, which leaves the target's own pixels as
             // they were. Without areas that add up to the box, the box decides.
-            guard let rects = e.changedRects, Self.cover(rects, r) else { return true }
-            for c in rects {
+            var areas = [r]
+            if let rects = e.changedRects, Self.cover(rects, r) { areas = rects } else if reaches { return true }
+            for c in areas {
                 let dx = max(c[0] - p.x, p.x - c[0] - c[2], 0), dy = max(c[1] - p.y, p.y - c[1] - c[3], 0)
-                if min(dx, dy) <= Self.bandMargin || max(dx, dy) <= radius { return true }
+                guard min(dx, dy) <= Self.bandMargin || max(dx, dy) <= radius else { continue }
+                if max(dx, dy) <= Self.blinkGap { return true }  // the target itself
+                near.insert(c)
+                touched = touched || reaches
             }
         }
-        return false
+        guard touched else { return false }
+        // Only a small light, never a label or a row that flips: that would
+        // let a click land on the wrong one of two items.
+        let w = near.map { $0[0] + $0[2] }.max()! - near.map { $0[0] }.min()!
+        let h = near.map { $0[1] + $0[3] }.max()! - near.map { $0[1] }.min()!
+        return max(w, h) > Self.blinkSize || !wasBlinking(Array(near), base: base, later: later)
+    }
+
+    /// The largest blinking light that can be let through, in frame pixels.
+    /// Gmail's is 5x7, listed as up to 5x10 by where it falls on the grid.
+    static let blinkSize = 12
+    /// Anything this close to the target counts as the target itself.
+    static let blinkGap = 8
+    /// How far back from the planned frame a blink counts, in seconds. Leaves
+    /// out things that take turns slowly, such as a carousel.
+    static let blinkWindow = 10.0
+    /// How often a look must have appeared by the planned frame.
+    static let blinkVisits = 3
+    /// How far apart two samples of the same look can be, as in `FrameGate`.
+    static let blinkTolerance = 6
+
+    /// Whether `areas`, taken together as one picture, only went on blinking
+    /// after `base`. The picture on `base`, and every one since, must be one
+    /// that had come and gone before: seen `blinkVisits` separate times in the
+    /// `blinkWindow` up to `base`. Any new picture there is a real change,
+    /// whatever its size, and so is anything new next to the blink.
+    func wasBlinking(_ areas: [[Int]], base: Entry, later: [Entry]) -> Bool {
+        func same(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+            a.count == b.count && zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= Self.blinkTolerance }
+        }
+        var looks: [[UInt8]] = []
+        for e in entries where e.seq <= base.seq && base.ts - e.ts <= Self.blinkWindow {
+            if e.changedRect?.isEmpty == true { continue }  // heartbeat: same picture
+            guard let look = e.samples?.look(at: areas) else {
+                looks = []  // unknown change: what came before proves nothing
+                continue
+            }
+            if let last = looks.last, same(last, look) { continue }
+            looks.append(look)
+        }
+        func known(_ look: [UInt8]) -> Bool { looks.filter { same($0, look) }.count >= Self.blinkVisits }
+        guard let planned = looks.last, known(planned) else { return false }
+        return later.allSatisfy { e in
+            e.changedRect?.isEmpty == true || e.samples?.look(at: areas).map(known) == true
+        }
     }
 }
