@@ -19,6 +19,8 @@ public struct CapturedFrame: Sendable {
     /// `Mapping` works unchanged.
     public var display: DisplayGeometry
     public var changedRect: [Int]?
+    /// The separate areas inside `changedRect` that changed; stays on the client.
+    public var changedRects: [[Int]]? = nil
     public var cropped = false
     /// Target-app capture: how many of the app's windows the frame shows.
     public var windows: Int?
@@ -89,13 +91,13 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     var lastSent: Double = -1
     /// Everything an encoded frame is made of. Two frames with equal inputs
     /// are the same picture.
-    struct FrameInputs: Equatable {
+    struct FrameInputs {
         let layout: FrameLayout
         /// Hash and packed 32-bit BGRA rows, for heartbeats only. `FrameGate`
         /// compares a coarse grid, so its "unchanged" can miss a small
-        /// change; the heartbeat is what delivers it. Nil: always encode.
-        var digest: Int?
-        var pixels: Data?
+        /// change; the heartbeat is what delivers it.
+        var digest: Int
+        var pixels: Data
     }
 
     /// The last encoded frame and what it was made of. A heartbeat with equal
@@ -521,11 +523,21 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         "Freefall needs Accessibility access to hide password fields, so no screen is sent until it is allowed in System Settings > Privacy & Security > \(page)."
     }
 
+    /// On-screen windows now, as CGWindowListCopyWindowInfo reports them.
+    /// Replaceable in tests.
+    var windowList: () -> [[String: Any]] = {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
     /// Password manager windows on screen now (Quartz points), blacked out
-    /// with the password fields. Replaceable in tests.
-    var passwordManagerWindows: () -> [CGRect] = {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        return PasswordManagers.rects(list ?? []) { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+    /// with the password fields. In Private mode only the bound app's own
+    /// windows can cover its vaults in the frame. Replaceable in tests.
+    lazy var passwordManagerWindows: () -> [CGRect] = { [weak self] in
+        guard let self else { return [] }
+        let target = self.options.guardsFrames ? self.bound?.pid : nil
+        return PasswordManagers.rects(self.windowList(), capturedPID: target) {
+            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier
+        }
     }
 
     /// The list read for the previous frame: it was current before this
@@ -745,12 +757,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
            let last = previous,
            last.inputs.layout == layout,
            last.inputs.digest == digest,
-           let cachedPixels = last.inputs.pixels,
-           Self.samePixels(pb, as: cachedPixels) {
+           Self.samePixels(pb, as: last.inputs.pixels) {
             // The same picture with the same masks and identical pixel bytes: nothing to encode.
             jpeg = last.jpeg
             windows = last.windows
-            savedPixels = cachedPixels
+            savedPixels = last.inputs.pixels
         } else {
             savedPixels = heartbeatDigest != nil ? Self.pixelRows(pb) : nil
             let image = Self.redacted(CIImage(cvPixelBuffer: pb), rects: layout.hidden, height: height)
@@ -963,6 +974,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let maskChange = previous.flatMap { layout.change(from: $0) }
         lastSentLayout = layout
         let box: [Int]?
+        var rects: [[Int]]?
         if let previous, layout.width < previous.width || layout.height < previous.height {
             // The new frame's bounds cannot cover all old targets. Unknown
             // invalidates them without sending coordinates outside the frame.
@@ -976,10 +988,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             box = [Int(bounds.minX), Int(bounds.minY), Int(bounds.width), Int(bounds.height)]
         } else {
             box = changed  // an unknown raw region stays unknown
+            // The grid describes only raw changes, never a mask move,
+            // a missed frame or a heartbeat without new samples.
+            if changed?.count == 4 { rects = gate.changedRects }
         }
         missedChange = false
         onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
-                              changedRect: box, cropped: layout.area != fullDisplay, windows: windows, captured: captured))
+                              changedRect: box, changedRects: rects, cropped: layout.area != fullDisplay,
+                              windows: windows, captured: captured))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {
