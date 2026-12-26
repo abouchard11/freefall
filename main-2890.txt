@@ -1,0 +1,35 @@
+􀢄  Test aDragChecksBothEndsAgainstTheSameFrame() recorded an issue at FlightDispatchTests.swift:51:9: Expectation failed: (results[0].ok → false) && (results[0].via == "dry-run" → <not evaluated>)
+􀢄  Test aDragChecksBothEndsAgainstTheSameFrame() failed after 0.093 seconds with 1 issue.
+􀢄  Suite FlightDispatchTests failed after 0.093 seconds with 1 issue.
+􁁛  Test scrollingPastIdenticalControlsStillInvalidatesTheOldTarget() passed after 0.008 seconds.
+􀢄  Test maskingTheCenterOverridesDistantChanges() recorded an issue at FrameGateDriftTests.swift:70:9: Expectation failed: !((history → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: Optional([0, 0, 160, 120]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 160, 120]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 3, ts: 2.0, changedRect: Optional([0, 0, 160, 120]), changedRects: Optional([[0, 0, 8, 8], [151, 111, 9, 9]]))])).isStale(seq: (frames[1].seq → 2), now: (3 → 3.0), point: (80, 60)) → true)
+􀢄  Test maskingTheCenterOverridesDistantChanges() failed after 0.110 seconds with 1 issue.
+􁁛  Test movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() passed after 0.011 seconds.
+􁁛  Test aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() passed after 0.031 seconds.
+􁁛  Test returningToAnIdenticalGridKeepsTheUnreportedRange() passed after 0.013 seconds.
+􁁛  Test reportsGradualChangesAgainstTheLastChangedFrame() passed after 0.013 seconds.
+􁁛  Test reportsSeparateChangesSeparately() passed after 0.006 seconds.
+􁁛  Test aChangeElsewhereDoesNotHideASlowFade() passed after 0.013 seconds.
+􀢄  Test aReversalBetweenReportedFramesMakesTheTargetStale() recorded an issue at FrameGateDriftTests.swift:193:9: Expectation failed: !((history → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: Optional([0, 0, 1280, 800]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 5, 5]), changedRects: Optional([[0, 0, 5, 5]])), FreefallCore.FrameHistory.Entry(seq: 3, ts: 2.0, changedRect: Optional([0, 0, 645, 405]), changedRects: Optional([[0, 0, 5, 5], [640, 400, 5, 5]]))])).isStale(seq: 2, now: (3 → 3.0), point: (320, 200)) → true)
+􀢄  Test aReversalBetweenReportedFramesMakesTheTargetStale() failed after 0.013 seconds with 1 issue.
+􁁛  Test scatteredChangesFallBackAndResetForTheNextFrame() passed after 0.018 seconds.
+􀢄  Suite FrameGateDriftTests failed after 0.242 seconds with 2 issues.
+􁁛  Test sessionClockPlacesHostTimesOnItsOwnClock() passed after 0.001 seconds.
+􁁛  Test escapeTwiceWithinOneSecond() passed after 0.001 seconds.
+􁁛  Test arbiterIgnoresOwnTaggedEvents() passed after 0.001 seconds.
+􁁛  Test arbiterInterruptsOnUserInputOnlyWhenBusy() passed after 0.001 seconds.
+􁁛  Test flagsChangedWithoutAStateChangeDoesNotInterrupt() passed after 0.001 seconds.
+􁁛  Test realModifierPressOrReleaseStillTakesOver() passed after 0.001 seconds.
+􁁛  Test modifierHeldBeforeTheRunThenReleasedTakesOver() passed after 0.001 seconds.
+􁁛  Test ownTaggedModifierEventsDoNotMoveTheKnownState() passed after 0.001 seconds.
+􁁛  Test flagsChangedWithoutKnownStateStillInterrupts() passed after 0.001 seconds.
+􁁛  Test smallMouseJitterDoesNotInterrupt() passed after 0.001 seconds.
+􁁛  Test escapeTwiceKillsEvenWhenIdle() passed after 0.001 seconds.
+􁁛  Test staleTargets() passed after 0.001 seconds.
+􁁛  Test changesAlignedWithTheTargetKeepTheBoundingBoxGuard() passed after 0.001 seconds.
+􀢄  Test farApartChangesDoNotMakeTheSpaceBetweenThemStale() recorded an issue at SafetyTests.swift:171:9: Expectation failed: !((h → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: nil, changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 1280, 800]), changedRects: Optional([[0, 0, 40, 40], [1240, 760, 40, 40]]))])).isStale(seq: 1, now: 2.0, point: (640, 400)) → true)
+􀢄  Test farApartChangesDoNotMakeTheSpaceBetweenThemStale() failed after 0.001 seconds with 1 issue.
+􁁛  Test withoutSeparateRectsTheBoundingBoxStillDecides() passed after 0.001 seconds.
+􁁛  Test heartbeatsNeverMakeACommandStale() passed after 0.001 seconds.
+􀢄  Suite SafetyTests failed after 0.001 seconds with 1 issue.
+􀢄  Test run with 27 tests in 3 suites failed after 0.337 seconds with 4 issues.

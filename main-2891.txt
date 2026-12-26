@@ -1,0 +1,48 @@
+􁁛  Test scrollingPastIdenticalControlsStillInvalidatesTheOldTarget() passed after 0.008 seconds.
+􁁛  Test maskingTheCenterOverridesDistantChanges() passed after 0.075 seconds.
+􀢄  Test movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() recorded an issue at FrameGateDriftTests.swift:89:9: Expectation failed: (frames[1].changedRect → [0, 0, 160, 120]) == [68, 48, 64, 34]
+􀢄  Test movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() recorded an issue at FrameGateDriftTests.swift:98:9: Expectation failed: !((history → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: Optional([]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 160, 120]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 3, ts: 2.0, changedRect: Optional([]), changedRects: nil)])).isStale(seq: (frames[0].seq → 1), now: (3 → 3.0), point: (10, 60)) → true)
+􀢄  Test movingAFieldWithoutChangingItsCountInvalidatesTheOldFrameOnce() failed after 0.016 seconds with 2 issues.
+􀢄  Test aVaultOnAnotherDisplayKeepsTheRawChangesReported() recorded an issue at FrameGateDriftTests.swift:114:9: Expectation failed: (frames[1].changedRects?.count → nil) == 2
+􀢄  Test aVaultOnAnotherDisplayKeepsTheRawChangesReported() failed after 0.020 seconds with 1 issue.
+􁁛  Test aChangeLostDuringAPrivacyHoldSurvivesTheNextHeartbeat() passed after 0.032 seconds.
+􁁛  Test returningToAnIdenticalGridKeepsTheUnreportedRange() passed after 0.013 seconds.
+􁁛  Test reportsGradualChangesAgainstTheLastChangedFrame() passed after 0.013 seconds.
+􁁛  Test reportsSeparateChangesSeparately() passed after 0.006 seconds.
+􁁛  Test aChangeElsewhereDoesNotHideASlowFade() passed after 0.013 seconds.
+􁁛  Test aReversalBetweenReportedFramesMakesTheTargetStale() passed after 0.013 seconds.
+􁁛  Test scatteredChangesFallBackAndResetForTheNextFrame() passed after 0.019 seconds.
+􀢄  Suite FrameGateDriftTests failed after 0.233 seconds with 3 issues.
+􀢄  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() recorded an issue at MaskHistoryTests.swift:30:9: Expectation failed: (frames.map { $0.changedRect } → [Optional([]), Optional([0, 0, 160, 120]), Optional([]), Optional([]), Optional([0, 0, 160, 120]), Optional([])]) == ([[], covered, [], [], covered, []] → [Optional([]), Optional([38, 8, 44, 28]), Optional([]), Optional([]), Optional([38, 8, 44, 28]), Optional([])])
+􀢄  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() failed after 0.014 seconds with 1 issue.
+􀢄  Test movingAPrivateWindowInvalidatesHistoryOnlyAfterASend() recorded an issue at MaskHistoryTests.swift:46:9: Expectation failed: (box.frames[1].changedRect → [0, 0, 160, 120]) == [20, 20, 120, 60]
+􀢄  Test movingAPrivateWindowInvalidatesHistoryOnlyAfterASend() failed after 0.006 seconds with 1 issue.
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:59:17: Expectation failed: (frame.changedRect → [0, 0, 160, 120]) == []
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:60:17: Expectation failed: (frame.jpeg → 1105 bytes) == (HeartbeatReuseTests.marker → 6 bytes)
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:59:17: Expectation failed: (frame.changedRect → [0, 0, 160, 120]) == []
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:60:17: Expectation failed: (frame.jpeg → 1105 bytes) == (HeartbeatReuseTests.marker → 6 bytes)
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:59:17: Expectation failed: (frame.changedRect → [0, 0, 160, 120]) == []
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:60:17: Expectation failed: (frame.jpeg → 1564 bytes) == (HeartbeatReuseTests.marker → 6 bytes)
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:59:17: Expectation failed: (frame.changedRect → [0, 0, 160, 120]) == []
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() recorded an issue at MaskHistoryTests.swift:60:17: Expectation failed: (frame.jpeg → 1564 bytes) == (HeartbeatReuseTests.marker → 6 bytes)
+􀢄  Test changesOnAnotherDisplayLeaveThePictureAndItsHistoryAlone() failed after 0.036 seconds with 8 issues.
+􀢄  Test privateModeOnlyTracksHiddenPixelsInsideTheSharedWindows() recorded an issue at MaskHistoryTests.swift:73:9: Expectation failed: (outside.changedRect → [0, 0, 160, 120]) == []
+􀢄  Test privateModeOnlyTracksHiddenPixelsInsideTheSharedWindows() recorded an issue at MaskHistoryTests.swift:74:9: Expectation failed: (outside.jpeg → 1564 bytes) == (HeartbeatReuseTests.marker → 6 bytes)
+􀢄  Test privateModeOnlyTracksHiddenPixelsInsideTheSharedWindows() recorded an issue at MaskHistoryTests.swift:79:9: Expectation failed: (inside.changedRect → [0, 0, 160, 120]) == [82, 34, 18, 24]
+􀢄  Test privateModeOnlyTracksHiddenPixelsInsideTheSharedWindows() failed after 0.016 seconds with 3 issues.
+􀢄  Test shrinkingTheFrameInvalidatesOldTargetsOutsideTheNewSize() recorded an issue at MaskHistoryTests.swift:94:9: Expectation failed: (box.frames[1].meta.changed_rect → [0, 0, 160, 120]) == nil
+􀢄  Test shrinkingTheFrameInvalidatesOldTargetsOutsideTheNewSize() recorded an issue at MaskHistoryTests.swift:98:9: Expectation failed: (history → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: Optional([]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 0.0, changedRect: Optional([0, 0, 160, 120]), changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 3, ts: 0.0, changedRect: Optional([]), changedRects: nil)])).isStale(seq: (box.frames[0].seq → 1), now: (2 → 2.0), point: (300, 60))
+􀢄  Test shrinkingTheFrameInvalidatesOldTargetsOutsideTheNewSize() failed after 0.001 seconds with 2 issues.
+􀢄  Test clipFieldsAfterRoundingAndPaddingAtTheEdgeOfTheFrame() recorded an issue at MaskHistoryTests.swift:111:9: Expectation failed: (box.frames[1].changedRect → [0, 0, 160, 120]) == []
+􀢄  Test clipFieldsAfterRoundingAndPaddingAtTheEdgeOfTheFrame() recorded an issue at MaskHistoryTests.swift:112:9: Expectation failed: (box.frames[2].changedRect → [0, 0, 160, 120]) == [0, 8, 14, 25]
+􀢄  Test clipFieldsAfterRoundingAndPaddingAtTheEdgeOfTheFrame() recorded an issue at MaskHistoryTests.swift:116:9: Expectation failed: (box.frames.last?.changedRect → [0, 0, 160, 120]) == [0, 8, 1, 25]
+􀢄  Test clipFieldsAfterRoundingAndPaddingAtTheEdgeOfTheFrame() failed after 0.006 seconds with 3 issues.
+􀢄  Test aMovingFieldBlocksBothLocationsButNotADistantClick() recorded an issue at MaskHistoryTests.swift:130:9: Expectation failed: (after.changedRect → [0, 0, 160, 120]) == [8, 8, 76, 26]
+􀢄  Test aMovingFieldBlocksBothLocationsButNotADistantClick() recorded an issue at MaskHistoryTests.swift:139:9: Expectation failed: !((history → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: nil, changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 160, 120]), changedRects: nil)])).isStale(seq: (box.frames[0].seq → 1), now: (2 → 2.0), point: (150, 100)) → true)
+􀢄  Test aMovingFieldBlocksBothLocationsButNotADistantClick() failed after 0.004 seconds with 2 issues.
+􀢄  Test aChangedMaskCannotNarrowAnUnrelatedRawChangeOrUnknownRegion() recorded an issue at MaskHistoryTests.swift:153:9: Expectation failed: (box.frames[1].changedRect → [0, 0, 160, 120]) == [38, 8, 70, 46]
+􀢄  Test aChangedMaskCannotNarrowAnUnrelatedRawChangeOrUnknownRegion() recorded an issue at MaskHistoryTests.swift:154:9: Expectation failed: (box.frames[2].changedRect → [0, 0, 160, 120]) == nil
+􀢄  Test aChangedMaskCannotNarrowAnUnrelatedRawChangeOrUnknownRegion() failed after 0.003 seconds with 2 issues.
+􁁛  Test aHeldGridChangeTakesPrecedenceOverASmallMask() passed after 0.017 seconds.
+􀢄  Suite MaskHistoryTests failed after 0.107 seconds with 22 issues.
+􀢄  Test run with 20 tests in 2 suites failed after 0.341 seconds with 25 issues.

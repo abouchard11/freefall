@@ -1,0 +1,13 @@
+􀢄  Test aHungSnapshotCannotKeepADeadStreamAlive() recorded an issue at CaptureRecoveryTests.swift:19:9: Expectation failed: (stops → 0) == 1
+􀢄  Test aHungSnapshotCannotKeepADeadStreamAlive() recorded an issue at CaptureRecoveryTests.swift:22:9: Expectation failed: (box.frames → [FreefallClient.CapturedFrame(jpeg: 1105 bytes, seq: 1, ts: 0.051248083, width: 160, height: 120, display: FreefallCore.DisplayGeometry(id: 1, x: -240.0, y: 40.0, widthPt: 80.0, heightPt: 60.0, scale: 2.0), changedRect: Optional([0, 0, 160, 120]), changedRects: nil, cropped: false, windows: nil, captured: Optional(0.018588708))]).isEmpty → false
+􀢄  Test aHungSnapshotCannotKeepADeadStreamAlive() failed after 0.065 seconds with 2 issues.
+􀢄  Test disappearingDisplayWithoutAStopCallback() recorded an issue at CaptureRecoveryTests.swift:32:9: Expectation failed: (stops == 1 && box.asked == 0 → false) && (box.frames.isEmpty → <not evaluated>)
+􀢄  Test disappearingDisplayWithoutAStopCallback() failed after 0.011 seconds with 1 issue.
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() recorded an issue at CaptureRecoveryTests.swift:49:9: Expectation failed: (s.queue.isEmpty && s.latest == nil && s.frames.isEmpty → false) && (s.history.entries.isEmpty → <not evaluated>)
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() recorded an issue at CaptureRecoveryTests.swift:50:9: Expectation failed: (s.frameMenuItems.isEmpty → false) && (s.menuSnapshots.isEmpty → <not evaluated>)
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() recorded an issue at CaptureRecoveryTests.swift:51:9: Expectation failed: (s.tables.lookup(table: table, n: 1) → ElementEntry<AXNode>(info: FreefallCore.AXElementInfo(role: "AXButton", title: Optional("Send"), label: nil, placeholder: nil, id: nil, value: nil, x: 880, y: 490, w: 40, h: 20, n: Optional(1), enabled: nil, help: nil, ancestor: nil, dialog: nil, layer: nil), actionable: true, snapshot: FreefallCore.ElementSnapshot(role: "AXButton", name: "Send", frame: [880.0, 490.0, 40.0, 20.0], enabled: true, pid: 1), ref: )) == nil
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() recorded an issue at CaptureRecoveryTests.swift:69:9: Expectation failed: (results[0].error == "stale_target" → false) && (results[1].error == "stale_target" → <not evaluated>)
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() recorded an issue at CaptureRecoveryTests.swift:70:9: Expectation failed: (results[2].error → "no_target_app") == "stale_target"
+􀢄  Test oldCommandsAndElementsCannotCrossARecovery() failed after 0.022 seconds with 5 issues.
+􀢄  Suite CaptureRecoveryTests failed after 0.099 seconds with 8 issues.
+􀢄  Test run with 3 tests in 1 suite failed after 0.099 seconds with 8 issues.
