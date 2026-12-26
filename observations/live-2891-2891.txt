@@ -1,0 +1,15 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 09:18:38.691.
+Test Suite 'FreefallPackageTests.xctest' started at 2026-12-26 09:18:38.693.
+Test Suite 'FreefallPackageTests.xctest' passed at 2026-12-26 09:18:38.693.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 09:18:38.693.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 1902
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite MaskHistoryTests started.
+􀟈  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() started.
+􁁛  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() passed after 0.052 seconds.
+􁁛  Suite MaskHistoryTests passed after 0.053 seconds.
+􁁛  Test run with 1 test in 1 suite passed after 0.053 seconds.

@@ -1,0 +1,17 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 09:18:29.784.
+Test Suite 'FreefallPackageTests.xctest' started at 2026-12-26 09:18:29.785.
+Test Suite 'FreefallPackageTests.xctest' passed at 2026-12-26 09:18:29.785.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 09:18:29.785.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 1902
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite MaskHistoryTests started.
+􀟈  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() started.
+􀢄  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() recorded an issue at MaskHistoryTests.swift:30:9: Expectation failed: (frames.map { $0.changedRect } → [Optional([]), Optional([0, 0, 160, 120]), Optional([]), Optional([]), Optional([0, 0, 160, 120]), Optional([])]) == ([[], covered, [], [], covered, []] → [Optional([]), Optional([38, 8, 44, 28]), Optional([]), Optional([]), Optional([38, 8, 44, 28]), Optional([])])
+􀅺  inserted [Optional([0, 0, 160, 120]), Optional([0, 0, 160, 120])], removed [Optional([38, 8, 44, 28]), Optional([38, 8, 44, 28])]
+􀢄  Test aMaskOnlyChangeInvalidatesJustTheAffectedHeartbeat() failed after 0.053 seconds with 1 issue.
+􀢄  Suite MaskHistoryTests failed after 0.053 seconds with 1 issue.
+􀢄  Test run with 1 test in 1 suite failed after 0.054 seconds with 1 issue.

@@ -1,0 +1,16 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 09:18:07.165.
+Test Suite 'FreefallPackageTests.xctest' started at 2026-12-26 09:18:07.169.
+Test Suite 'FreefallPackageTests.xctest' passed at 2026-12-26 09:18:07.170.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 09:18:07.170.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.005) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 1902
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite SafetyTests started.
+􀟈  Test farApartChangesDoNotMakeTheSpaceBetweenThemStale() started.
+􀢄  Test farApartChangesDoNotMakeTheSpaceBetweenThemStale() recorded an issue at SafetyTests.swift:171:9: Expectation failed: !((h → FrameHistory(staleMs: 1500.0, capacity: 64, entries: [FreefallCore.FrameHistory.Entry(seq: 1, ts: 0.0, changedRect: nil, changedRects: nil), FreefallCore.FrameHistory.Entry(seq: 2, ts: 1.0, changedRect: Optional([0, 0, 1280, 800]), changedRects: Optional([[0, 0, 40, 40], [1240, 760, 40, 40]]))])).isStale(seq: 1, now: 2.0, point: (640, 400)) → true)
+􀢄  Test farApartChangesDoNotMakeTheSpaceBetweenThemStale() failed after 0.002 seconds with 1 issue.
+􀢄  Suite SafetyTests failed after 0.002 seconds with 1 issue.
+􀢄  Test run with 1 test in 1 suite failed after 0.002 seconds with 1 issue.

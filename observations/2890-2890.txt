@@ -1,0 +1,6 @@
+corners planned
+same_row stale_target
+same_column stale_target
+target stale_target
+fresh planned
+posted 0

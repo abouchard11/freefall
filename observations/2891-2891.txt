@@ -1,0 +1,9 @@
+frame-0 none
+frame-1 38,8,44,28
+inside stale_target
+outside allowed
+frame-2 none
+frame-3 none
+frame-4 38,8,44,28
+frame-5 none
+shrunk stale_target
